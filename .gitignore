@@ -1,0 +1,17 @@
+/build/
+/cmake-build-*/
+/out/
+.idea/
+.vscode/
+.cache/
+*.launch
+*.su
+*.o
+*.elf
+*.bin
+*.hex
+*.map
+.compile_commands.json
+compile_commands.json
+CMakeUserPresets.json
+.mxproject
