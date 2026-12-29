@@ -1,0 +1,252 @@
+/* 纯浏览器版本。只读仓库随站点发布的清单和底座，不将用户配置发到网络。
+ * 字段、ID 和依赖取自 manifest。发布前与 Python 校验器和 Jinja2 输出逐项比对。 */
+"use strict";
+
+function createPages(manifest) {
+  const {modules, drivers, fields, rules} = manifest;
+  const own = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
+  const obj = x => x !== null && typeof x === "object" && !Array.isArray(x);
+  const fail = text => {throw new Error(text)};
+  const match = (pattern,x) => typeof x === "string" && new RegExp(pattern).exec(x)?.[0] === x;
+  const fmt = n => "0x"+n.toString(16).toUpperCase().padStart(3,"0");
+  const gm = m => m.model?.startsWith("DJI_GM");
+  const reserved = /^(con|prn|aux|nul|com[1-9]|lpt[1-9]|all|clean|help|install|test|package|edit_cache|rebuild_cache|stm32cubemx|STM32_Drivers|USB_Device_Library)$/i;
+
+  function number(k,v) {
+    const f = fields[k];
+    if (["id","master_id","tx_id","rx_id"].includes(k) && typeof v==="string"
+        && /^(0x[0-9a-f]{1,8}|[0-9]{1,10})$/i.test(v)) v=Number(v);
+    if (!Number.isFinite(v) || v<f.min || v>f.max || (f.type==="integer" && !Number.isInteger(v)))
+      fail(f.label+" 应为 "+f.min+" 至 "+f.max+" 的"+(f.type==="integer"?"整数":"数值"));
+    return v;
+  }
+
+  function normalize(raw) {
+    if (!obj(raw)) fail("实例必须是对象");
+    const {name,bus,driver,mode}=raw;
+    if (!match(fields.name.pattern,name) || name.toUpperCase()==="COUNT")
+      fail("名称以英文字母开头，限 32 位字母、数字和下划线，不能使用 COUNT");
+    if (!manifest.buses.includes(bus)) fail("需选择 CAN1、CAN2 或 CAN3");
+    if (typeof driver!=="string" || !own(drivers,driver)) fail("未选择有效的电机驱动");
+    const spec=drivers[driver], m={name,bus,driver};
+    if (typeof mode!=="string" || !own(spec.modes,mode)) fail("控制模式无效");
+    const keys=[...spec.fields,...(spec.modes_extra[mode]||[])];
+    for (const k of Object.keys(raw))
+      if (![...keys,"driver","bus","name","tx_id","rx_id"].includes(k)) fail("当前模式不接受参数 "+k);
+    for (const k of keys) {
+      const f=fields[k];
+      if (f.type==="enum") {
+        if (typeof raw[k]!=="string" || !own(spec[f.source],raw[k])) fail("请检查"+f.label);
+        m[k]=raw[k];
+      } else {
+        if ((k==="id" || k==="master_id") && !own(raw,k)) fail("请填写"+f.label);
+        const fallback = k==="limit" ? spec.limits[mode][0] : k==="period_ms" ? spec.period_ms :
+          spec.defaults?.[k] ?? f.default;
+        m[k]=number(k,own(raw,k)?raw[k]:fallback);
+      }
+    }
+    const max=gm(m)?7:spec.id_max;
+    if (m.id>max) fail("电机编号超出 1 至 "+max+" 的范围");
+    if (mode!=="HT_BRAKE" && m.limit<=0) fail("目标限幅必须大于 0");
+    if (driver==="dji") {
+      const scale=({DJI_M2006:10000,DJI_GM6020_VOLTAGE:25000})[m.model]??16384;
+      if ((mode==="raw"?m.limit:m.output_limit)>scale) fail("控制量或 PID 输出限幅不能大于 "+scale);
+    } else if (driver==="dm") {
+      const max=mode==="DM_MODE_MIT"?m.t_max:mode==="DM_MODE_VELOCITY"?m.v_max:m.p_max;
+      if (m.limit>max || m.speed_limit>m.v_max || m.current_limit>m.i_max ||
+          (mode==="DM_MODE_EMIT" && m.speed_limit>655.35)) fail("超过达妙驱动的配置量程");
+    } else if (driver==="dm_group") {
+      if ((m.output_limit??m.limit)>m.full_current_a*m.gear_ratio*m.torque_per_amp)
+        fail("力矩上限超出配置满量程");
+    } else {
+      const small=m.model==="HT_4530", torque=small?2:6, speed=(small?40:50)*2*Math.PI/60;
+      const max=({HT_BRAKE:0,HT_VELOCITY:speed,HT_TORQUE:torque})[mode]??32760*2*Math.PI/10000;
+      if (m.limit>max || m.speed_limit>speed || m.torque_limit>torque) fail("超过高擎型号的量程");
+    }
+    return m;
+  }
+
+  function address(m) {
+    const {bus,driver,id:n}=m, r=rules[driver];
+    let tx_id,rx_id,tx_extended=false,rx_extended=[false],query_id=null,family=null,slot=null;
+    if (driver==="dji" || driver==="dm_group") {
+      family=driver==="dm_group"?"dm_group":!gm(m)?"c6":
+        m.model.endsWith("CURRENT")?"gimbal_current":"gimbal_voltage";
+      tx_id=(r.tx||r[family])[Math.floor((n-1)/4)];
+      rx_id=(r.rx_base??r.feedback[gm(m)?1:0])+n;
+      slot=(n-1)%4;
+    } else if (driver==="dm") {
+      tx_id=n+r.offset[m.mode]; rx_id=m.master_id; query_id=r.query;
+    } else {
+      tx_extended=m.protocol==="HT_S2";
+      tx_id=(tx_extended?r.s2_tx:0)|n;
+      rx_id=(tx_extended?r.s2_rx:0)|(n<<r.rx_shift);
+      rx_extended=rx_id>0x7ff?[true]:[false,true];
+      if (!tx_extended) query_id=r.sdk_query|n;
+    }
+    return {bus,tx_id,rx_id,tx_extended,rx_extended,query_id,family,slot};
+  }
+
+  function validate(input) {
+    const errors=[], frames=[], used=new Map(), names=new Set(), groups=new Map();
+    const result={ok:false,errors,frames,enabled:[],added:[]};
+    if (!obj(input) || input.schema_version!==manifest.schema_version ||
+        Object.keys(input).some(k=>!["schema_version","project_name","modules","motors"].includes(k)))
+      errors.push("配置文件格式或版本不正确");
+    const {project_name,modules:requested,motors:instances}=input||{};
+    if (!match(manifest.project.pattern,project_name) || reserved.test(project_name))
+      errors.push("工程名需为非保留名称，字母开头，限 48 位英文、数字、下划线或短横线");
+    if (!Array.isArray(requested) || requested.some(k=>typeof k!=="string" || !own(modules,k))
+        || !Array.isArray(instances) || instances.length>manifest.project.max_motors) {
+      errors.push("请检查模块名称和电机列表，最多 "+manifest.project.max_motors+" 台电机");
+      return result;
+    }
+    const motors=[], enabled=new Set(requested), catalog=Object.keys(modules);
+    for (const k of catalog) if (modules[k].required) enabled.add(k);
+    instances.forEach((raw,i)=>{
+      frames.push(null);
+      try {
+        const m=normalize(raw), {bus,driver,name}=m, key=name.toUpperCase();
+        motors.push(m);
+        enabled.add(driver);
+        for (const k of drivers[driver].dependencies?.[m.mode]||[]) enabled.add(k);
+        if (!enabled.has("can"+bus.slice(-1))) errors.push(name+" 挂载的 CAN"+bus.slice(-1)+" 未开启");
+        if (names.has(key)) fail("实例名重复，生成 C 枚举时不区分大小写");
+        names.add(key);
+        const a=frames[i]=address(m);
+        for (const k of ["tx_id","rx_id"]) if (own(raw,k) && number(k,raw[k])!==a[k])
+          fail(k+" 与驱动规定的 "+fmt(a[k])+" 不一致");
+
+        // 同总线、同帧格式、同 ID 下，仅兼容同协议的独立槽位。
+        function claim(id,extended,role,family=null,slot=null) {
+          const index=[bus,extended,id].join("/");
+          const entries=used.get(index)||[];
+          for (const prev of entries) {
+            const shared=family && family===prev.family;
+            if (shared && prev.role===role && prev.slot!==slot) continue;
+            const reason=shared?"共享帧槽位重复":family && prev.family?"共享帧协议不兼容":prev.role+"/"+role+" 冲突";
+            fail(bus+(extended?" 扩展帧 ":" 标准帧 ")+fmt(id)+" "+reason+"，与 "+prev.name+" 重叠");
+          }
+          entries.push({name,role,family,slot});
+          used.set(index,entries);
+        }
+        claim(a.tx_id,a.tx_extended,"TX",a.family,a.slot);
+        for (const ext of a.rx_extended) claim(a.rx_id,ext,"RX");
+        if (a.query_id!==null) claim(a.query_id,driver==="ht","查询","query",m.id);
+        if (a.family) {
+          const index=bus+"/"+a.tx_id;
+          if (!groups.has(index)) groups.set(index,{bus,driver,number:Math.ceil(m.id/4),axes:Array(4).fill(null)});
+          groups.get(index).axes[a.slot]=key;
+        }
+      } catch (err) {
+        errors.push("电机 "+(i+1)+" "+(typeof raw?.name==="string"?raw.name:"")+" · "+err.message);
+      }
+    });
+    for (const k of enabled) {
+      if (modules[k].available===false) errors.push(modules[k].reason);
+      for (const dep of modules[k].depends) enabled.add(dep);
+    }
+    result.enabled=catalog.filter(k=>enabled.has(k));
+    result.added=result.enabled.filter(k=>!requested.includes(k) && !modules[k].required);
+    if (!errors.length) Object.assign(result,{ok:true,groups:[...groups.values()],config:{
+      schema_version:manifest.schema_version,project_name,modules:catalog.filter(k=>requested.includes(k)),motors}});
+    return result;
+  }
+  // 与 Jinja2 模板同步，包含注释和换行，方便下载后切换到本地配置器。
+  function render(input) {
+    const {ok,errors,config,enabled,frames,groups}=validate(input);
+    if (!ok) fail(errors.join("\n"));
+    const motors=config.motors, all=Object.keys(modules), use=k=>enabled.includes(k);
+    const mask=fn=>enabled.reduce((n,k)=>n|fn(modules[k]),0);
+    const sources=keys=>[...new Set(keys.flatMap(k=>modules[k].files.filter(p=>p.endsWith(".c"))))].sort();
+    const cmake=["# 自动生成。只筛选清单中已知的源文件，保留用户新增的任务与驱动。"];
+    for (const [key,keys] of [["CATALOG",all],["ENABLED",enabled]]) {
+      cmake.push("set(APP_"+key+"_SOURCES", ...sources(keys).map(p=>'    "' +p+ '"'),")");
+    }
+    cmake.push("list(REMOVE_ITEM USER_SOURCES ${APP_CATALOG_SOURCES})",
+      "list(APPEND USER_SOURCES ${APP_ENABLED_SOURCES})",
+      "target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE DM02_GENERATED=1)");
+    const header=[
+      "/* 自动生成，修改工程根目录的 project_config.json 后请重新生成。 */",
+      "#ifndef DM02_APP_CONFIG_H","#define DM02_APP_CONFIG_H","",
+      ...all.map(k=>"#define APP_USE_"+k.toUpperCase()+" "+Number(use(k))),"",
+      "/* 位序分别与 can_bus_t、serial_port_t 保持一致。 */",
+      "#define APP_CAN_MASK "+mask(s=>s.bus?1<<manifest.buses.indexOf(s.bus):0)+"u",
+      "#define APP_SERIAL_MASK "+mask(s=>s.port?1<<s.index:0)+"u",
+      "#define APP_MOTOR_COUNT "+motors.length,"#define APP_GROUP_COUNT "+groups.length,
+      "#define APP_DJI_PID "+Number(motors.some(m=>m.driver==="dji" && m.mode==="speed")),"",
+      "/* 用名字访问轴，不依赖配置中的先后顺序。 */","typedef enum {",
+      ...motors.map(m=>"    AXIS_"+m.name.toUpperCase()+","),"    AXIS_COUNT","} motor_axis_t;","","#endif"
+    ];
+    const code=[
+      "/* 自动生成。此处只分配静态实例，不会在上电时解锁或发送控制指令。 */",
+      '#include "app_config.h"','#include "drv_serial.h"','#include "tsk_motor.h"',""
+    ];
+    if (!use("serial")) code.push(
+      "/* Cube USB 仍引用接收入口。关闭 Serial 时不分配通信队列，丢弃上行字节。 */",
+      "void serial_usb_rx_isr(const uint8_t *data, uint32_t len)","{","    (void)data;","    (void)len;","}");
+    const cf=n=>(n!==0 && Math.abs(n)<0.0001 ? n.toExponential().replace(/e-(\d)$/,"e-0$1") :
+      Number.isInteger(n)?n+".0":String(n))+"f";
+    function pid(m,p="") {
+      const val=k=>cf(m[p+k]);
+      return `{ .kp = ${val("kp")}, .ki = ${val("ki")}, .kd = ${val("kd")},\n`+
+        `        .integral_limit = ${val("integral_limit")}, .output_limit = ${val("output_limit")} }`;
+    }
+    for (const m of motors) {
+      if (m.driver==="dji" && m.mode==="speed") code.push(`static alg_pid_t app_pid_${m.name} = ${pid(m)};`);
+      if (m.driver==="dm_group") {
+        code.push(`static dm_group_control_t app_ctrl_${m.name} = {`,
+          `    .gear_ratio = ${cf(m.gear_ratio)}, .torque_per_amp = ${cf(m.torque_per_amp)},`,
+          `    .full_current_a = ${cf(m.full_current_a)},`);
+        if (m.mode!=="DM_GROUP_CURRENT") code.push("    .velocity_pid = "+pid(m)+",");
+        if (m.mode==="DM_GROUP_POSITION") code.push("    .position_pid = "+pid(m,"pos_")+",");
+        code.push("};");
+      }
+    }
+    if (motors.length) code.push("","const motor_config_t motor_configs[AXIS_COUNT] = {");
+    motors.forEach((m,i)=>{
+      const a=frames[i];
+      code.push(`    [AXIS_${m.name.toUpperCase()}] = {`,
+        `        .name = "${m.name}", .bus = ${m.bus}, .kind = MOTOR_${m.driver.toUpperCase()},`,
+        `        .period_ms = ${m.period_ms??1}, .limit = ${cf(m.limit)},`,
+        `        .tx_id = ${fmt(a.tx_id)}u, .rx_id = ${fmt(a.rx_id)}u,`);
+      switch (m.driver) {
+        case "dji":
+          code.push(`        .dji = { .model = ${m.model}, .id = ${m.id} },`);
+          if (m.mode==="speed") code.push(`        .speed_pid = &app_pid_${m.name},`);
+          break;
+        case "dm":
+          code.push(`        .dm = { .motor_id = ${m.id}, .master_id = ${fmt(m.master_id)}u, .mode = ${m.mode},`,
+            `                .p_max = ${cf(m.p_max)}, .v_max = ${cf(m.v_max)},`,
+            `                .t_max = ${cf(m.t_max)}, .i_max = ${cf(m.i_max)} },`);
+          break;
+        case "dm_group":
+          code.push(`        .group_id = ${m.id}, .group_mode = ${m.mode}, .group_ctrl = &app_ctrl_${m.name},`);
+          break;
+        case "ht":
+          code.push(`        .ht = { .model = ${m.model}, .protocol = ${m.protocol}, .id = ${m.id} },`,
+            `        .ht_mode = ${m.mode},`);
+      }
+      for (const k of ["speed_limit","current_limit","torque_limit"])
+        if (own(m,k)) code.push("        ."+k+" = "+cf(m[k])+",");
+      code.push("    },");
+    });
+    if (motors.length) code.push("};");
+    if (groups.length) {
+      code.push("","/* 同一控制帧只发一次，AXIS_COUNT 标记空槽。 */",
+        "const motor_group_t motor_groups[APP_GROUP_COUNT] = {");
+      for (const g of groups) code.push(
+        `    { .bus = ${g.bus}, .kind = MOTOR_${g.driver.toUpperCase()}, .number = ${g.number},`,
+        "      .axes = { "+g.axes.map(x=>"AXIS_"+(x||"COUNT")).join(", ")+" } },");
+      code.push("};");
+    }
+    return {
+      "project_config.json":JSON.stringify(config,null,2)+"\n",
+      "User_File/3_Generated/app_modules.cmake":cmake.join("\n")+"\n",
+      "User_File/3_Generated/app_config.h":header.join("\n")+"\n",
+      "User_File/3_Generated/app_generated.c":code.join("\n")+"\n"
+    };
+  }
+  return {validate,render};
+}
+if (typeof module!=="undefined") module.exports=createPages;

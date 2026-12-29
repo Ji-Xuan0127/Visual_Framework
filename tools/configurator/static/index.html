@@ -148,6 +148,9 @@ button.expand:hover:not(:disabled) {background:none;color:var(--accent)}
 #checks details {margin-top:8px}
 #checks summary {font-size:12px;font-weight:500}
 #generate {width:100%;min-height:42px}
+.downloads {display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:9px}
+.downloads button {padding:6px;font-size:13px}
+#scope {white-space:pre-line}
 .build-row {margin-top:10px;display:grid;grid-template-columns:98px 1fr;gap:8px}
 .build-row select {font:13px var(--mono)}
 #project {position:sticky;top:16px;min-width:0}
@@ -288,6 +291,11 @@ pre {font:13px/1.55 var(--mono);background:#11262e;color:#d4eee9;padding:16px;bo
    <span id="dest"></span>
    <div id="checks" aria-live="polite"><h3>正在加载配置…</h3></div>
    <button id="generate" class="primary" disabled><svg><use href="#export"/></svg><span>生成工程</span></button>
+   <div id="downloads" class="downloads" hidden>
+    <button id="patch" disabled>下载增量包</button>
+    <button id="saveJson" disabled>下载配置</button>
+    <input type="file" id="importJson" accept="application/json,.json" hidden>
+   </div>
    <div class="build-row">
     <select id="preset" aria-label="构建类型"><option>Debug</option><option>Release</option></select>
     <button id="build" disabled><svg><use href="#hammer"/></svg><span>编译工程</span></button>
@@ -328,8 +336,10 @@ pre {font:13px/1.55 var(--mono);background:#11262e;color:#d4eee9;padding:16px;bo
  <pre id="log"></pre>
 </dialog>
 <div id="toast" hidden role="status"></div>
+<!-- PAGES_ASSETS -->
 <script>
 "use strict";
+const web = window.dm02Pages;
 const $ = id => document.getElementById(id);
 const icon = id => '<svg aria-hidden="true"><use href="#' + id + '"/></svg>';
 const esc = x => String(x ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -340,6 +350,7 @@ let manifest, cfg, report, revision = "", filter = "", active = 0;
 let dirty = true, busy = false, pending = false, sequence = 0, timer, toastTimer;
 
 async function api(route, body) {
+  if (web) return web.api(route,body);
   const response = await fetch("/api/" + route, body === undefined ? {} :
     {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
   const data = await response.json();
@@ -362,6 +373,10 @@ function choose(key, on) {
   cfg.modules = [...list];
 }
 function buttons() {
+  if (web) {
+    $("generate").disabled=$("patch").disabled=$("saveJson").disabled=busy || pending || !report?.ok;
+    return;
+  }
   $("generate").disabled = busy || pending || !report?.ok || !$("directory").value.trim();
   $("build").disabled = busy || pending || !revision || dirty || !report?.ok;
   $("generate").querySelector("span").textContent = revision ? "增量生成" : "生成工程";
@@ -640,6 +655,10 @@ function change(delay) {
   showPath();verify(delay);
 }
 function showPath() {
+  if (web) {
+    $("dest").textContent="下载文件　"+cfg.project_name+".zip";
+    return;
+  }
   const path=$("directory").value.trim().replace(/[/\\]+$/,"");
   $("dest").textContent=revision?"已加载 project_config.json":path?"将创建 "+path+"\\"+cfg.project_name:"请输入绝对路径";
 }
@@ -650,8 +669,9 @@ function setProject(config,folder,rev="") {
   $("directory").value=folder;
   $("directory").readOnly=$("projectName").readOnly=!!rev;
   $("mode").textContent=rev?"已加载":"新建工程";
+  if (web) $("mode").textContent="浏览器版";
   $("pathLabel").textContent=rev?"当前工程目录":"导出到父目录";
-  $("scope").textContent=rev?"增量生成只替换 project_config.json 和 3_Generated 下的三个文件。4_Task 保持原样。":
+  $("scope").textContent=web?web.scope:rev?"增量生成只替换 project_config.json 和 3_Generated 下的三个文件。4_Task 保持原样。":
     "首次导出完整固件工程。后续生成只更新配置和生成文件，保留 4_Task 下的手写代码。";
   message("");$("logButton").hidden=true;
   showPath();showBus("");verify(0);
@@ -719,6 +739,7 @@ for (const b of document.querySelectorAll("[data-close]")) b.onclick=()=>b.close
 
 async function init() {
   manifest=await api("manifest");
+  if (web) web.mount();
   $("example").disabled=!manifest.default_config;
   if(!manifest.default_config) $("example").textContent="示例配置缺失或无效";
   else if(manifest.default_config.motors.length!==3) $("example").textContent="框架默认配置";

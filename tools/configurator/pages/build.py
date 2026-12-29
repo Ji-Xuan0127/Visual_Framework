@@ -1,0 +1,54 @@
+"""生成 GitHub Pages 的静态站点，固件底座与网页共用同一次提交。"""
+
+import hashlib
+import json
+import sys
+import tempfile
+from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import generator as gen
+from validation import MANIFEST
+
+HERE = Path(__file__).resolve().parent
+OUTPUT = gen.ROOT / "build" / "pages"
+FFLATE = gen.ROOT / "build" / "pages-check" / "node_modules" / "fflate"
+
+
+def build():
+    OUTPUT.mkdir(parents=True, exist_ok=True)
+    if any(OUTPUT.iterdir()):
+        raise SystemExit("请使用空的 build/pages 目录，避免发布无关文件")
+    lib = (FFLATE / "umd/index.js").read_bytes()
+    if hashlib.sha256(lib).hexdigest() != "c3b34f2e9f5e74d4d7d64e01cac7a0c01954c6c406414d42185c7b53d6875ddf":
+        raise SystemExit("请在 build/pages-check 下安装 fflate@0.8.2")
+    license_text = (FFLATE / "LICENSE").read_text(encoding="utf-8")
+    (OUTPUT / "fflate.js").write_bytes(("/*\n" + license_text + "\n*/\n").encode() + lib)
+    config = gen.read_config(gen.ROOT / gen.CONFIG)
+    archive = OUTPUT / "firmware.zip"
+    # 直接复用本地导出的白名单和排除规则。低层文件按原样归档。
+    with tempfile.TemporaryDirectory(prefix="dm02-pages-") as tmp:
+        project = Path(gen.generate(config, Path(tmp).resolve())["directory"])
+        with ZipFile(archive, "w", compression=ZIP_DEFLATED) as z:
+            for path in sorted(project.rglob("*")):
+                rel = path.relative_to(project)
+                if path.is_file() and rel not in gen.MANAGED:
+                    z.write(path, rel.as_posix())
+    sha = hashlib.sha256(archive.read_bytes()).hexdigest()
+    data = dict(MANIFEST, default_config=config, default_directory="",
+                archive="firmware.zip?v=" + sha[:12], sha256=sha)
+    payload = json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")
+    scripts = [f'<script type="application/json" id="pages-data">{payload}</script>',
+               '<script src="fflate.js"></script>']
+    for name in ("engine.js", "browser.js"):
+        scripts.append("<script>\n" + (HERE / name).read_text(encoding="utf-8") + "\n</script>")
+    html = (gen.HERE / "static/index.html").read_text(encoding="utf-8")
+    assert html.count("<!-- PAGES_ASSETS -->") == 1
+    html = html.replace("<!-- PAGES_ASSETS -->", "\n".join(scripts))
+    (OUTPUT / "index.html").write_text(html, encoding="utf-8", newline="\n")
+    print("Pages", OUTPUT, "firmware.zip", archive.stat().st_size, sha)
+
+
+if __name__ == "__main__":
+    build()
