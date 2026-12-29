@@ -8,7 +8,7 @@ typedef enum { CAN_BUS_1, CAN_BUS_2, CAN_BUS_3, CAN_BUS_COUNT } can_bus_t;
 
 typedef struct {
     can_frame_t frame;
-    uint32_t received_ms;  /* 中断取帧时刻，队列积压时不能用出队时间代替 */
+    uint32_t received_ms;  /* TIM5 毫秒时间戳，队列积压时不能用出队时间代替 */
 } can_rx_t;
 
 typedef struct {
@@ -18,7 +18,7 @@ typedef struct {
     bool bus_off;          /* 故障锁存，检查接线、波特率和终端电阻后复位开发板 */
 } can_stats_t;
 
-/* 所有接口在主循环使用。中断只搬运数据，业务层通过 can_read() 取帧。 */
+/* 在 TIM5 开始计时后初始化。中断只搬运数据，主循环通过 can_read() 取帧。 */
 bool can_init(void);
 bool can_read(can_bus_t bus, can_rx_t *rx);
 bool can_get_stats(can_bus_t bus, can_stats_t *stats);

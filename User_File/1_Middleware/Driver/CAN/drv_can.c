@@ -1,6 +1,7 @@
 #include "drv_can.h"
 
 #include "fdcan.h"
+#include "sys_timestamp.h"
 #include <string.h>
 
 #define QUEUE_SIZE 64u
@@ -93,7 +94,7 @@ void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hal, uint32_t events)
             continue;
         }
         can_rx_t *rx = &ch->queue[head % QUEUE_SIZE];
-        rx->received_ms = HAL_GetTick();
+        rx->received_ms = timestamp_ms();
         rx->frame = (can_frame_t){
             .id = header.Identifier, .extended = header.IdType == FDCAN_EXTENDED_ID,
             .len = (uint8_t)header.DataLength

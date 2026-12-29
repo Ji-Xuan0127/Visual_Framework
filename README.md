@@ -12,11 +12,29 @@
 | [1_Middleware/Algorithm](User_File/1_Middleware/Algorithm) | PID 控制器，采样间隔用秒，带输出限幅和积分抗饱和 |
 | [2_Device/BSP](User_File/2_Device/BSP) | 板载电源、按键、舵机、蜂鸣器、电池电压、WS2812、BMI088、W25Q64JV |
 | [2_Device/Motor](User_File/2_Device/Motor) | 大疆、达妙、高擎各自的帧格式、模式和单位。协议层不依赖 HAL |
-| [2_Device/Remote](User_File/2_Device/Sbus) | 标准 SBUS 25 字节帧，16+2 通道，丢帧、失控或 100 ms 超时离线 |
+| [2_Device/Sbus](User_File/2_Device/Sbus) | 标准 SBUS 25 字节帧，16+2 通道，丢帧、失控或 100 ms 超时离线 |
 | [4_Task](User_File/4_Task) | 设备实例、总线分配、周期调度、反馈路由、控制和停机 |
 | Core、Drivers、Middlewares、USB_DEVICE | CubeMX 初始化、ST HAL、CMSIS 和 USB 协议栈。自行添加的业务放在 User_File |
 
-`main.c` 完成外设初始化后调用 `Task_Init()`，随后循环调用 `Task_Loop()`。在 [tsk_config_and_callback.c](User_File/4_Task/tsk_config_and_callback.c) 的 `control_1ms()` 接入业务。当前使用 HAL 毫秒节拍，IMU 每 5 ms 轮询，电压采样和喂狗每 100 ms 执行。调度为协作式，避免在控制期间擦写 Flash 或阻塞等待。新增的 `.c` / `.h` 文件放在 `User_File` 任意子目录下即可由 [User_File/CMakeLists.txt](User_File/CMakeLists.txt) 自动收集，无需手动登记（使用 `CONFIGURE_DEPENDS`，构建时会自动检测增删）。
+新增的 `.c` / `.h` 文件放在 `User_File` 任意子目录下即可由 [User_File/CMakeLists.txt](User_File/CMakeLists.txt) 自动收集。
+
+## 定时任务
+
+`Task_Init()` 启动五个定时器。[tsk_config_and_callback.c](User_File/4_Task/tsk_config_and_callback.c) 中的五个回调默认留空。可以直接填写函数体，也可以在自己的 `.c` 文件里定义同名函数，覆盖默认的弱定义。
+
+| 定时器 | 周期 | 中断回调 |
+| --- | --- | --- |
+| TIM4 | 10 µs | `Task10us_Callback()` |
+| TIM8 | 125 µs | `Task125us_Callback()` |
+| TIM7 | 1 ms | `Task1ms_Callback()` |
+| TIM6 | 1 s | `Task1s_Callback()` |
+| TIM5 | 3600 s | `Task3600s_Callback()` |
+
+回调在中断中执行，只放短操作。请将阻塞读写、延时和打印留在主循环。暂时不用高速中断时，可在 [tsk_config_and_callback.h](User_File/4_Task/tsk_config_and_callback.h) 将 `TASK_ENABLE_10US` 或 `TASK_ENABLE_125US` 设为 0。
+
+主循环通过 `Task_Loop()` 调用 [tsk_background.c](User_File/4_Task/tsk_background.c)。TIM7 通知主循环执行 `control_1ms()`，漏拍时只处理最新一次。IMU 每 5 ms 轮询，电压采样和喂狗每 100 ms 执行。已有电机接口只在主循环调用，避免与中断同时修改状态。
+
+TIM5 提供 `timestamp_us()` 和 `timestamp_ms()`，跨小时连续计时。CAN 收帧和电机接口的 `now_ms` 使用 `timestamp_ms()`，不要与 `HAL_GetTick()` 混算。
 
 ## 默认接线与电机配置
 
@@ -48,7 +66,7 @@
 
 UART 和 USB 共用 `serial_read()`、`serial_write()`，发送前复制数据，忙时返回 false。UART5 和 USB 的默认消费者在任务层。工程只开 I-Cache，启用 D-Cache 前需处理 DMA 缓冲区一致性。
 
-## 构建与测试
+## 构建
 
 固件需要 CMake 3.22+、Ninja、Arm GNU Toolchain（建议 GCC 11 及以上）。在根目录执行，下列预设名也可换成 `Release`。
 
@@ -57,12 +75,4 @@ cmake --preset Debug
 cmake --build --preset Debug
 ```
 
-输出位于 `build/Debug/Visual_Framework.{elf,hex,bin}`。本机测试使用桌面 GCC，与固件分开配置。
-
-```sh
-cmake -S Tests -B build/host -G Ninja -DCMAKE_C_COMPILER=gcc
-cmake --build build/host
-ctest --test-dir build/host --output-on-failure
-```
-
-主机测试检查协议字节、CAN 模拟收发、PID、SBUS 和停机逻辑。实板仍需验证供电、总线时序、传感器方向、接收机信号和机械限位。
+输出位于 `build/Debug/Visual_Framework.{elf,hex,bin}`。实板仍需验证供电、定时中断延迟、总线时序、传感器方向、接收机信号和机械限位。

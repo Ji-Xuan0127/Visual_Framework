@@ -16,6 +16,7 @@ typedef struct {
     bool ht_fault; /* SDK 的部分回包没有故障字段，不能用这类包清除先前的故障 */
 } motor_feedback_t;
 
+/* now_ms 统一使用 timestamp_ms()，与 CAN 接收帧的 TIM5 时间戳保持一致。 */
 const motor_feedback_t *motor_feedback(void);
 bool motor_online(motor_axis_t axis, uint32_t now_ms);
 bool motor_armed(motor_axis_t axis);
