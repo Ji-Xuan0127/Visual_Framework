@@ -1,31 +1,23 @@
-# 与中科大框架的目录层次对应。新增驱动时在所属层加入源文件和头文件目录。
-target_sources(${CMAKE_PROJECT_NAME} PRIVATE
-    1_Middleware/Driver/CAN/drv_can.c
-    1_Middleware/Driver/Serial/drv_serial.c
-    1_Middleware/Algorithm/PID/alg_pid.c
-
-    2_Device/BSP/Board/bsp_board.c
-    2_Device/BSP/BMI088/bsp_bmi088.c
-    2_Device/BSP/W25Q64JV/bsp_w25q64.c
-    2_Device/Remote/dvc_sbus.c
-    2_Device/Motor/Motor_DJI/dvc_motor_dji.c
-    2_Device/Motor/Motor_DM/dvc_motor_dm.c
-    2_Device/Motor/Motor_DM/dvc_dm_group_control.c
-    2_Device/Motor/Motor_HT/dvc_motor_ht.c
-
-    4_Task/tsk_motor.c
-    4_Task/tsk_config_and_callback.c
+# 自动收集 User_File 下所有 .c 源文件与含 .h 的目录，新增/删除文件时无需手动改此文件。
+file(GLOB_RECURSE USER_SOURCES CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/*.c"
 )
-target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
-    1_Middleware/Driver/CAN
-    1_Middleware/Driver/Serial
-    1_Middleware/Algorithm/PID
-    2_Device/BSP/Board
-    2_Device/BSP/BMI088
-    2_Device/BSP/W25Q64JV
-    2_Device/Remote
-    2_Device/Motor/Motor_DJI
-    2_Device/Motor/Motor_DM
-    2_Device/Motor/Motor_HT
-    4_Task
+file(GLOB_RECURSE USER_HEADERS CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/*.h"
 )
+
+set(USER_INCLUDE_DIRS "")
+foreach(header IN LISTS USER_HEADERS)
+    get_filename_component(header_dir "${header}" DIRECTORY)
+    list(APPEND USER_INCLUDE_DIRS "${header_dir}")
+endforeach()
+list(REMOVE_DUPLICATES USER_INCLUDE_DIRS)
+list(SORT USER_SOURCES)
+list(SORT USER_INCLUDE_DIRS)
+
+if(USER_SOURCES)
+    target_sources(${CMAKE_PROJECT_NAME} PRIVATE ${USER_SOURCES})
+endif()
+if(USER_INCLUDE_DIRS)
+    target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE ${USER_INCLUDE_DIRS})
+endif()

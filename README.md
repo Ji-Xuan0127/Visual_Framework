@@ -12,11 +12,11 @@
 | [1_Middleware/Algorithm](User_File/1_Middleware/Algorithm) | PID 控制器，采样间隔用秒，带输出限幅和积分抗饱和 |
 | [2_Device/BSP](User_File/2_Device/BSP) | 板载电源、按键、舵机、蜂鸣器、电池电压、WS2812、BMI088、W25Q64JV |
 | [2_Device/Motor](User_File/2_Device/Motor) | 大疆、达妙、高擎各自的帧格式、模式和单位。协议层不依赖 HAL |
-| [2_Device/Remote](User_File/2_Device/Remote) | 标准 SBUS 25 字节帧，16+2 通道，丢帧、失控或 100 ms 超时离线 |
+| [2_Device/Remote](User_File/2_Device/Sbus) | 标准 SBUS 25 字节帧，16+2 通道，丢帧、失控或 100 ms 超时离线 |
 | [4_Task](User_File/4_Task) | 设备实例、总线分配、周期调度、反馈路由、控制和停机 |
 | Core、Drivers、Middlewares、USB_DEVICE | CubeMX 初始化、ST HAL、CMSIS 和 USB 协议栈。自行添加的业务放在 User_File |
 
-`main.c` 完成外设初始化后调用 `Task_Init()`，随后循环调用 `Task_Loop()`。在 [tsk_config_and_callback.c](User_File/4_Task/tsk_config_and_callback.c) 的 `control_1ms()` 接入业务。当前使用 HAL 毫秒节拍，IMU 每 5 ms 轮询，电压采样和喂狗每 100 ms 执行。调度为协作式，避免在控制期间擦写 Flash 或阻塞等待。新增源文件在 [User_File/CMakeLists.txt](User_File/CMakeLists.txt) 中登记。
+`main.c` 完成外设初始化后调用 `Task_Init()`，随后循环调用 `Task_Loop()`。在 [tsk_config_and_callback.c](User_File/4_Task/tsk_config_and_callback.c) 的 `control_1ms()` 接入业务。当前使用 HAL 毫秒节拍，IMU 每 5 ms 轮询，电压采样和喂狗每 100 ms 执行。调度为协作式，避免在控制期间擦写 Flash 或阻塞等待。新增的 `.c` / `.h` 文件放在 `User_File` 任意子目录下即可由 [User_File/CMakeLists.txt](User_File/CMakeLists.txt) 自动收集，无需手动登记（使用 `CONFIGURE_DEPENDS`，构建时会自动检测增删）。
 
 ## 默认接线与电机配置
 
