@@ -1,5 +1,6 @@
 #include "tsk_background.h"
 
+#include "app_options.h"
 #include "bsp_board.h"
 #include "bsp_w25q64.h"
 #include "drv_serial.h"
@@ -11,7 +12,13 @@
 /* 下面的设备操作只在主循环执行。接收、控制和诊断共享同一份状态，
  * 定时中断只通知节拍，避免同时修改电机状态、阻塞通信或在中断中喂狗。 */
 static task_status_t status;
-static uint32_t last_control_ms, last_imu, last_slow;
+static uint32_t last_slow;
+#if APP_USE_SBUS
+static uint32_t last_control_ms;
+#endif
+#if APP_USE_BMI088
+static uint32_t last_imu;
+#endif
 
 const task_status_t *Task_Status(void)
 {
@@ -22,25 +29,47 @@ void Task_BackgroundInit(void)
 {
     board_init();
     /* 先做带上电等待的器件检测，再开始接收。探测失败不阻断其他模块。 */
+#if APP_USE_W25Q64
     status.flash_ready = w25q64_init();
+#endif
+#if APP_USE_BMI088
     status.imu_ready = bmi088_init();
+#endif
+#if APP_USE_SERIAL
     status.serial_ready = serial_init();
+#endif
+#if APP_USE_CAN
     status.can_ready = can_init();
-    last_control_ms = last_imu = last_slow = timestamp_ms();
+#endif
+    last_slow = timestamp_ms();
+#if APP_USE_BMI088
+    last_imu = last_slow;
+#endif
+#if APP_USE_SBUS
+    last_control_ms = last_slow;
+#endif
 }
 
+#if APP_USE_CAN
 static void receive_can(void)
 {
     /* 每路限制单轮处理数量，繁忙的一路不能长时间阻塞另外两路。 */
     for (can_bus_t bus = CAN_BUS_1; bus < CAN_BUS_COUNT; ++bus) {
+        if (!(APP_CAN_MASK & (1u << bus))) {
+            continue;
+        }
         can_rx_t rx;
         for (unsigned i = 0; i < 32u && can_read(bus, &rx); ++i) {
+#if APP_MOTOR_COUNT
             motor_on_rx(bus, &rx);
+#endif
             /* 非电机设备的 CAN 报文可继续在这里分发。 */
         }
     }
 }
+#endif
 
+#if APP_USE_SBUS
 static void receive_remote(uint32_t now)
 {
     static uint32_t last_dropped;
@@ -59,7 +88,9 @@ static void receive_remote(uint32_t now)
     }
     status.remote_online = sbus_online(&status.remote, now);
 }
+#endif
 
+#if APP_USE_USB
 /* USB 虚拟串口发送一个 ? 可读状态。只响应查询，不接受解锁或运动命令。
  * 如需把 USB 交给上位机协议，替换此函数即可。 */
 static void usb_diagnostics(uint32_t now)
@@ -70,20 +101,34 @@ static void usb_diagnostics(uint32_t now)
         if (data[i] != '?') {
             continue;
         }
+        /* 同一类电机显示在线台数，保留原有单轴工程的 0/1 含义。 */
+        unsigned dji = 0, dm = 0, ht = 0;
+#if APP_MOTOR_COUNT
+        for (unsigned axis = 0; axis < AXIS_COUNT; ++axis) {
+            if (motor_online(axis, now)) {
+                switch (motor_configs[axis].kind) {
+                case MOTOR_DJI: ++dji; break;
+                case MOTOR_HT: ++ht; break;
+                case MOTOR_DM:
+                case MOTOR_DM_GROUP: ++dm; break;
+                }
+            }
+        }
+#endif
         char reply[192];
         int n = snprintf(reply, sizeof reply,
             "DM02 H723 tick=%lu can=%d serial=%d imu=%d flash=%d bat_mV=%ld "
-            "sbus=%d dji=%d dm=%d ht=%d missed=%lu\r\n",
+            "sbus=%d dji=%u dm=%u ht=%u missed=%lu\r\n",
             (unsigned long)now, status.can_ready, status.serial_ready, status.imu_valid,
             status.flash_ready, status.battery_valid ? (long)(status.battery_v * 1000.0f) : -1L,
-            status.remote_online, motor_online(AXIS_DJI, now), motor_online(AXIS_DM, now),
-            motor_online(AXIS_HT, now), (unsigned long)status.missed_ticks);
+            status.remote_online, dji, dm, ht, (unsigned long)status.missed_ticks);
         if (n > 0 && (size_t)n < sizeof reply) {
             (void)serial_write(SERIAL_USB, (const uint8_t *)reply, (size_t)n);
         }
         break;
     }
 }
+#endif
 
 static void control_1ms(uint32_t now)
 {
@@ -91,7 +136,11 @@ static void control_1ms(uint32_t now)
     /* 在这里接入自己的控制逻辑。默认只观察，不发 CAN、不自动供电或解锁。
      * 例如由独立的使能开关上升沿调用 motor_arm，运行时定期刷新目标。
      * 遥控失联、开关关闭或机构越限时应调用 motor_stop，不能自动恢复。 */
+#if APP_MOTOR_COUNT
     motor_tick(now);
+#else
+    (void)now;
+#endif
 }
 
 static void run_periodic(uint32_t ticks_1ms, uint32_t now)
@@ -104,13 +153,17 @@ static void run_periodic(uint32_t ticks_1ms, uint32_t now)
     /* 遇到阻塞只运行当下的一拍，不补发过期控制帧。无符号相减支持 tick 回绕。 */
     status.missed_ticks += elapsed - 1u;
     last_tick = ticks_1ms;
+#if APP_USE_SBUS
     last_control_ms = now;
+#endif
     control_1ms(now);
 
+#if APP_USE_BMI088
     if (now - last_imu >= 5u) {
         last_imu = now;
         status.imu_valid = status.imu_ready && bmi088_read(&status.imu);
     }
+#endif
     if (now - last_slow >= 100u) {
         last_slow = now;
         status.battery_valid = board_battery_read(&status.battery_v);
@@ -121,10 +174,18 @@ static void run_periodic(uint32_t ticks_1ms, uint32_t now)
 
 void Task_BackgroundPoll(uint32_t ticks_1ms)
 {
+#if APP_USE_SERIAL
     serial_poll();
+#endif
+#if APP_USE_CAN
     receive_can();
+#endif
     uint32_t now = timestamp_ms();
+#if APP_USE_SBUS
     receive_remote(now);
+#endif
     run_periodic(ticks_1ms, now);
+#if APP_USE_USB
     usb_diagnostics(now);
+#endif
 }

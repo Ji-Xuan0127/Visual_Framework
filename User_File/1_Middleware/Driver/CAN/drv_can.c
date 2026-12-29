@@ -1,5 +1,6 @@
 #include "drv_can.h"
 
+#include "app_options.h"
 #include "fdcan.h"
 #include "sys_timestamp.h"
 #include <string.h>
@@ -29,7 +30,7 @@ static channel_t channels[CAN_BUS_COUNT] = {
 static channel_t *from_hal(FDCAN_HandleTypeDef *hal)
 {
     for (unsigned i = 0; i < CAN_BUS_COUNT; ++i) {
-        if (channels[i].hal == hal) {
+        if ((APP_CAN_MASK & (1u << i)) && channels[i].hal == hal) {
             return &channels[i];
         }
     }
@@ -61,6 +62,10 @@ bool can_init(void)
 {
     bool ok = true;
     for (unsigned i = 0; i < CAN_BUS_COUNT; ++i) {
+        /* 保留 CubeMX 初始化，只启动工程勾选的 CAN 通道。 */
+        if (!(APP_CAN_MASK & (1u << i))) {
+            continue;
+        }
         channels[i].ready = start_bus(channels[i].hal);
         ok = ok && channels[i].ready;
     }

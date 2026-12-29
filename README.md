@@ -4,6 +4,16 @@
 
 **默认上电不发电机指令**，两路 24 V、一路 5 V、舵机 PWM、蜂鸣器和 IMU 加热均关闭。启动时检测 BMI088 和 W25Q64JV，不擦写外部 Flash。外部独立供电的执行器仍要有自己的急停和通信超时保护。
 
+## 本地网页配置
+
+在框架仓库根目录运行 `.\tools\configurator\start.bat`，浏览器会打开 `http://127.0.0.1:8765/`。需要 Python 3.10+，首次启动会在工具自己的 `.venv` 安装依赖。固件编译工具见文末。按 Ctrl+C 关闭服务。
+
+1. 从三轴示例或空白配置开始，勾选模块，按总线添加电机。可用十进制或 `0x` 十六进制填写编号及达妙 Master ID。页面依据协议计算 TX/RX ID，检查重号、共享帧槽位和依赖。
+2. 工程名以英文字母开头，可含数字、下划线和短横线。选择框架目录外的父目录，例如 `D:\STM32_Project\导出工程`，点“生成工程”，再选择 Debug 或 Release 编译。新工程可独立使用 CMake，目录里不包含配置器。
+3. 再次调整时，在原配置器中点“打开工程”，填入含 `project_config.json` 的工程根目录。增量生成仅替换该 JSON 和 `User_File/3_Generated/` 中的 `app_config.h`、`app_generated.c`、`app_modules.cmake`。任务层只在首次导出时复制。若手写代码引用了被删除或改名的轴，需同步修改引用。
+
+模块开关控制用户层编译、收发和设备任务，CubeMX 外设初始化保持原样。CMSIS-DSP 缺少头文件和匹配的硬浮点库，页面暂时禁用。只打开并编译信任的工程，编译会运行目标工程的 CMake 脚本。
+
 ## 从哪里改
 
 | 目录 | 职责 |
@@ -13,10 +23,11 @@
 | [2_Device/BSP](User_File/2_Device/BSP) | 板载电源、按键、舵机、蜂鸣器、电池电压、WS2812、BMI088、W25Q64JV |
 | [2_Device/Motor](User_File/2_Device/Motor) | 大疆、达妙、高擎各自的帧格式、模式和单位。协议层不依赖 HAL |
 | [2_Device/Sbus](User_File/2_Device/Sbus) | 标准 SBUS 25 字节帧，16+2 通道，丢帧、失控或 100 ms 超时离线 |
-| [4_Task](User_File/4_Task) | 设备实例、总线分配、周期调度、反馈路由、控制和停机 |
+| [3_Generated](User_File/3_Generated) | 自动生成的模块清单、开关、实例表和共享帧分配 |
+| [4_Task](User_File/4_Task) | 手写任务、周期调度、反馈路由、控制和停机 |
 | Core、Drivers、Middlewares、USB_DEVICE | CubeMX 初始化、ST HAL、CMSIS 和 USB 协议栈。自行添加的业务放在 User_File |
 
-新增的 `.c` / `.h` 文件放在 `User_File` 任意子目录下即可由 [User_File/CMakeLists.txt](User_File/CMakeLists.txt) 自动收集。
+手写的 `.c` / `.h` 文件放在 `User_File` 中的非生成目录下即可由 [User_File/CMakeLists.txt](User_File/CMakeLists.txt) 自动收集。缺少生成文件时回退到内置三轴示例。
 
 ## 定时任务
 
@@ -38,7 +49,7 @@ TIM5 提供 `timestamp_us()` 和 `timestamp_ms()`，跨小时连续计时。CAN 
 
 ## 默认接线与电机配置
 
-三路均为 **1 Mbit/s 经典 CAN**，硬件接收标准帧和扩展帧。下表是 [tsk_motor.c](User_File/4_Task/tsk_motor.c) 的示例配置，使用前核对电机铭牌、固件、ID、量程及机构限位。
+三路均为 **1 Mbit/s 经典 CAN**，硬件接收标准帧和扩展帧。下表是框架的默认示例，当前配置见 [project_config.json](project_config.json)。使用前核对电机铭牌、固件、ID、量程、总线负载及机构限位。
 
 | 总线 · RX / TX | 示例设备 | 目标和周期 | 同目录驱动还支持 |
 | --- | --- | --- | --- |
@@ -48,9 +59,10 @@ TIM5 提供 `timestamp_us()` 和 `timestamp_ms()`，跨小时连续计时。CAN 
 
 高擎沿用 `HT_Motor_Try` 的标定与报文。达妙沿用 `Basic_Framework` 的模式偏移、MIT 中点和一拖四字节序。C 移植将反馈温度统一为摄氏度，对越界指令返回失败，负满量程不会回绕。达妙示例 PMAX / VMAX / TMAX 为 12.5 / 25 / 10，必须与电机上位机一致。高擎与达妙的驱动版本不能仅靠站号推断。
 
-- 大疆上电后主动反馈。示例独占 `0x200`，其余三个槽发零。接多台时用 `dji_group_build()` 一次填完整组再发送，留意 GM6020 与 C6 系列的 ID 重叠。
+- 名为 `left` 的实例对应 `AXIS_LEFT`。在主循环用 `motor_feedback_at(AXIS_LEFT)` 读取该轴反馈。`motor_feedback()` 保留默认示例的用法，返回各类首台电机的快照。
+- 大疆和达妙一拖四由任务层按总线和发送 ID 合帧，同一帧的各个槽独立控制。大疆示例独占 `0x200`，其余三个槽发零。留意 GM6020 与 C6 系列的 ID 重叠。
 - 高擎、达妙若需主动查询，可在主循环显式执行 `motor_probe(AXIS_HT)` 或 `motor_probe(AXIS_DM)`。达妙查询需固件支持 `0x7FF / 0xCC`。不主动查询且电机不上报时，离线是正常现象。
-- 确认安全后，在独立使能动作发生时调用 `motor_arm(axis, now_ms)`。达妙需等 `motor_feedback()->dm.status == DM_STATUS_ENABLED`。控制期间每 1~10 ms 调用 `motor_set_target(axis, value, now_ms)` 并检查返回值。退出时调用 `motor_stop(axis)`。
+- 确认安全后，在独立使能动作发生时调用 `motor_arm(axis, now_ms)`。传统达妙需等 `motor_feedback_at(axis)->dm.status == DM_STATUS_ENABLED`。控制期间每 1~10 ms 调用 `motor_set_target(axis, value, now_ms)` 并检查返回值。退出时调用 `motor_stop(axis)`。
 - 20 ms 未刷新目标、50 ms 无有效反馈、反馈故障或发送失败会撤销授权并尝试发送停止帧。恢复通信后必须重新解锁。CAN 断线时无法保证停止帧送达，Bus-Off 锁存后要先排查接线再复位。示例 PID 和限幅未经实机整定。
 
 ## 其余接口
@@ -75,4 +87,6 @@ cmake --preset Debug
 cmake --build --preset Debug
 ```
 
-输出位于 `build/Debug/Visual_Framework.{elf,hex,bin}`。实板仍需验证供电、定时中断延迟、总线时序、传感器方向、接收机信号和机械限位。
+输出位于 `build/Debug/<工程名>.{elf,hex,bin}`。实板仍需验证供电、定时中断延迟、总线时序、传感器方向、接收机信号和机械限位。
+
+在框架仓库中可用 `.\tools\configurator\.venv\Scripts\python.exe tools/configurator/tests/test_configurator.py --host --build` 运行生成、保护和编译测试。`--host` 需要桌面 GCC，`--build` 需要 Arm 交叉编译工具链。测试工程在系统临时目录创建并自动清理。

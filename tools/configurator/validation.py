@@ -1,0 +1,222 @@
+"""网页和导出共用同一个校验入口。ID 按本仓库驱动的实际组帧规则计算。"""
+
+import json
+import math
+import re
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+MANIFEST = json.loads((HERE / "manifest.json").read_text(encoding="utf-8"))
+MODULES = MANIFEST["modules"]
+DRIVERS = MANIFEST["drivers"]
+FIELDS = MANIFEST["fields"]
+RULES = MANIFEST["rules"]
+
+
+def _number(value, field, key):
+    # 只有 ID 接受十六进制输入，避免把空字符串或布尔值当作有效数字。
+    if key in ("id", "master_id", "tx_id", "rx_id") and isinstance(value, str):
+        if re.fullmatch(r"0[xX][0-9a-fA-F]{1,8}", value):
+            value = int(value, 16)
+        elif re.fullmatch(r"[0-9]{1,10}", value):
+            value = int(value)
+    if (type(value) not in (int, float)
+            or (field["type"] == "integer" and type(value) is not int)
+            or not field["min"] <= value <= field["max"]):
+        raise ValueError(f'{field["label"]} 应为 {field["min"]} 至 {field["max"]} 的'
+                         + ("整数" if field["type"] == "integer" else "数值"))
+    return value
+
+
+def _motor(raw):
+    if not isinstance(raw, dict):
+        raise ValueError("实例必须是对象")
+    name = raw.get("name")
+    if (not isinstance(name, str) or not re.fullmatch(FIELDS["name"]["pattern"], name)
+            or name.upper() == "COUNT"):
+        raise ValueError("名称需以英文字母开头，限 32 位字母、数字和下划线，不能使用 COUNT")
+    if raw.get("bus") not in MANIFEST["buses"]:
+        raise ValueError("需选择 CAN1、CAN2 或 CAN3")
+    kind = raw.get("driver")
+    if not isinstance(kind, str) or kind not in DRIVERS:
+        raise ValueError("未选择有效的电机驱动")
+    spec = DRIVERS[kind]
+    mode = raw.get("mode")
+    if not isinstance(mode, str) or mode not in spec["modes"]:
+        raise ValueError("请设置该驱动支持的控制模式")
+
+    keys = spec["fields"] + spec["modes_extra"].get(mode, [])
+    unknown = set(raw) - set(keys) - {"driver", "bus", "name", "tx_id", "rx_id"}
+    if unknown:
+        raise ValueError("当前模式不接受参数 " + ", ".join(sorted(unknown)))
+    m = {"name": name, "bus": raw["bus"], "driver": kind}
+    for key in keys:
+        field = FIELDS[key]
+        if field["type"] == "enum":
+            if not isinstance(raw.get(key), str) or raw[key] not in spec[field["source"]]:
+                raise ValueError("请检查" + field["label"])
+            m[key] = raw[key]
+        else:
+            if key in ("id", "master_id") and key not in raw:
+                raise ValueError("请填写" + field["label"])
+            default = spec.get("defaults", {}).get(key, field["default"])
+            if key == "limit":
+                default = spec["limits"][mode][0]
+            if key == "period_ms":
+                default = spec["period_ms"]
+            m[key] = _number(raw.get(key, default), field, key)
+
+    max_id = 7 if m.get("model", "").startswith("DJI_GM") else spec["id_max"]
+    if m["id"] > max_id:
+        raise ValueError(f"电机编号超出 1 至 {max_id} 的范围")
+    if mode != "HT_BRAKE" and m["limit"] <= 0:
+        raise ValueError("目标限幅必须大于 0")
+    if kind == "dji":
+        scale = {"DJI_M2006": 10000, "DJI_GM6020_VOLTAGE": 25000}.get(m["model"], 16384)
+        if m["limit" if mode == "raw" else "output_limit"] > scale:
+            raise ValueError(f"原始控制量或 PID 输出限幅不能大于 {scale}")
+    elif kind == "dm":
+        maximum = m[{"DM_MODE_MIT": "t_max", "DM_MODE_VELOCITY": "v_max"}.get(mode, "p_max")]
+        if (m["limit"] > maximum or m.get("speed_limit", 0) > m["v_max"]
+                or m.get("current_limit", 0) > m["i_max"]
+                or (mode == "DM_MODE_EMIT" and m["speed_limit"] > 655.35)):
+            raise ValueError("目标、速度或电流上限超过达妙驱动的配置量程")
+    elif kind == "dm_group":
+        full = m["full_current_a"] * m["gear_ratio"] * m["torque_per_amp"]
+        if m.get("output_limit", m["limit"]) > full:
+            raise ValueError(f"力矩上限超出配置满量程 {full:.4g} N·m")
+    else:
+        rpm, torque = (40, 2) if m["model"] == "HT_4530" else (50, 6)
+        speed = rpm * math.tau / 60
+        maximum = {"HT_BRAKE": 0, "HT_VELOCITY": speed, "HT_TORQUE": torque}.get(
+            mode, 32760 * math.tau / 10000)
+        if (m["limit"] > maximum or m.get("speed_limit", 0) > speed
+                or m.get("torque_limit", 0) > torque):
+            raise ValueError("目标、速度或力矩上限超过高擎型号的量程")
+    return m
+
+
+def _address(m):
+    """一台电机可能使用多个报文。SDK 小站号按 ht_decode 同时占用两种反馈帧。"""
+    kind, n = m["driver"], m["id"]
+    rule = RULES[kind]
+    tx_ext = False
+    formats = [False]
+    family, slot, query = None, None, None
+    if kind == "dji":
+        gimbal = m["model"].startswith("DJI_GM")
+        family = ("gimbal_current" if m["model"].endswith("CURRENT") else
+                  "gimbal_voltage") if gimbal else "c6"
+        tx, rx = rule[family][(n - 1) // 4], rule["feedback"][int(gimbal)] + n
+        slot = (n - 1) % 4
+    elif kind == "dm_group":
+        tx, rx = rule["tx"][(n - 1) // 4], rule["rx_base"] + n
+        family, slot = "dm_group", (n - 1) % 4
+    elif kind == "dm":
+        tx, rx = n + rule["offset"][m["mode"]], m["master_id"]
+        query = rule["query"]
+    else:
+        tx_ext = m["protocol"] == "HT_S2"
+        tx = (rule["s2_tx"] if tx_ext else 0) | n
+        rx = (rule["s2_rx"] if tx_ext else 0) | (n << rule["rx_shift"])
+        formats = [True] if rx > 0x7FF else [False, True]
+        if not tx_ext:
+            query = rule["sdk_query"] | n
+    return dict(bus=m["bus"], tx_id=tx, rx_id=rx, tx_extended=tx_ext,
+                rx_extended=formats, query_id=query, family=family, slot=slot)
+
+
+def _reserve(used, m, addr):
+    """在 (总线、帧格式、ID) 下判定占用，独立记录发送组的每个槽位。"""
+    def claim(identifier, ext, role, family=None, slot=None):
+        key = m["bus"], ext, identifier
+        entries = used.setdefault(key, [])
+        for owner, old_role, old_family, old_slot in entries:
+            if family and family == old_family and slot != old_slot and old_role == role:
+                continue
+            reason = "共享帧槽位重复" if family and family == old_family else (
+                "共享帧协议不兼容" if family and old_family else f"{old_role}/{role} 冲突")
+            fmt = "扩展帧" if ext else "标准帧"
+            raise ValueError(f'{m["bus"]} {fmt} 0x{identifier:03X} {reason}，与 {owner} 重叠')
+        entries.append((m["name"], role, family, slot))
+
+    claim(addr["tx_id"], addr["tx_extended"], "TX", addr["family"], addr["slot"])
+    for ext in addr["rx_extended"]:
+        claim(addr["rx_id"], ext, "RX")
+    if addr["query_id"] is not None:
+        # 达妙共用标准帧 0x7FF，载荷中的站号也必须唯一。
+        claim(addr["query_id"], m["driver"] == "ht", "查询", "query", m["id"])
+
+
+def validate(config):
+    errors, frames, groups, used, seen = [], [], {}, {}, set()
+    result = {"ok": False, "errors": errors, "frames": frames, "enabled": [], "added": []}
+    if not isinstance(config, dict):
+        errors.append("配置必须是 JSON 对象")
+        return result
+    if type(config.get("schema_version")) is not int or config.get("schema_version") != MANIFEST["schema_version"]:
+        errors.append("工程配置版本不匹配")
+    if set(config) - {"schema_version", "project_name", "modules", "motors"}:
+        errors.append("配置含不支持的字段，请检查版本")
+    name = config.get("project_name")
+    if (not isinstance(name, str) or not re.fullmatch(MANIFEST["project"]["pattern"], name)
+            or re.fullmatch(r"(?i:con|prn|aux|nul|com[1-9]|lpt[1-9]|all|clean|help|install|test|"
+                            r"package|edit_cache|rebuild_cache|stm32cubemx|STM32_Drivers|USB_Device_Library)", name)):
+        errors.append("工程名需为非保留名称，字母开头，限 48 位英文、数字、下划线或短横线")
+    requested = config.get("modules")
+    if not isinstance(requested, list) or not all(isinstance(k, str) and k in MODULES for k in requested):
+        errors.append("modules 应为已知模块名称的数组")
+        return result
+    enabled = set(requested)
+    enabled.update(k for k, spec in MODULES.items() if spec.get("required"))
+    instances = config.get("motors")
+    if not isinstance(instances, list) or len(instances) > MANIFEST["project"]["max_motors"]:
+        errors.append(f'motors 应为数组，最多 {MANIFEST["project"]["max_motors"]} 个实例')
+        return result
+    motors = []
+    for index, raw in enumerate(instances):
+        frames.append(None)
+        try:
+            m = _motor(raw)
+            motors.append(m)
+            kind, bus = m["driver"], m["bus"]
+            enabled.add(kind)
+            enabled.update(DRIVERS[kind].get("dependencies", {}).get(m["mode"], []))
+            # 添加实例时界面自动勾选总线。明确关闭后不静默开启，留给用户重新分配。
+            if "can" + bus[-1] not in enabled:
+                errors.append(f'{m["name"]} 挂载的 CAN{bus[-1]} 未开启')
+            key = m["name"].upper()
+            if key in seen:
+                raise ValueError("实例名重复，生成 C 枚举时不区分大小写")
+            seen.add(key)
+            addr = frames[-1] = _address(m)
+            for field in ("tx_id", "rx_id"):
+                if field in raw and _number(raw[field], FIELDS[field], field) != addr[field]:
+                    raise ValueError(f'{field} 与驱动规定的 0x{addr[field]:X} 不一致')
+            _reserve(used, m, addr)
+            if addr["family"]:
+                group = groups.setdefault((bus, addr["tx_id"]), {
+                    "bus": bus, "driver": kind, "number": (m["id"] - 1) // 4 + 1,
+                    "axes": [None] * 4})
+                group["axes"][addr["slot"]] = key
+        except ValueError as exc:
+            label = raw.get("name") if isinstance(raw, dict) else ""
+            errors.append(f"电机 {index + 1} {label or ''} · {exc}")
+
+    pending = list(enabled)
+    while pending:
+        spec = MODULES[pending.pop()]
+        if not spec.get("available", True):
+            errors.append(f'{spec["label"]} 未启用，{spec["reason"]}')
+        for dep in spec["depends"]:
+            if dep not in enabled:
+                enabled.add(dep)
+                pending.append(dep)
+
+    result["enabled"] = [k for k in MODULES if k in enabled]
+    result["added"] = [k for k in result["enabled"] if k not in requested and not MODULES[k].get("required")]
+    if not errors:
+        result.update(ok=True, groups=list(groups.values()), config={
+            "schema_version": MANIFEST["schema_version"], "project_name": name,
+            "modules": [k for k in MODULES if k in requested], "motors": motors})
+    return result

@@ -1,0 +1,515 @@
+{
+  "schema_version": 1,
+  "board": "DM-MC02",
+  "mcu": "STM32H723VGT6",
+  "modules": {
+    "board": {
+      "label": "板载基础",
+      "depends": [],
+      "files": ["2_Device/BSP/Board/bsp_board.c", "2_Device/BSP/Board/bsp_board.h"],
+      "required": true
+    },
+    "timestamp": {
+      "label": "TIM5 时间戳",
+      "depends": [],
+      "files": ["1_Middleware/System/Timestamp/sys_timestamp.c", "1_Middleware/System/Timestamp/sys_timestamp.h"],
+      "required": true
+    },
+    "can": {
+      "label": "CAN 收发",
+      "depends": ["timestamp"],
+      "files": ["1_Middleware/Driver/CAN/drv_can.c", "1_Middleware/Driver/CAN/drv_can.h", "1_Middleware/Driver/CAN/can_frame.h"]
+    },
+    "can1": {
+      "label": "CAN1",
+      "depends": ["can"],
+      "files": [],
+      "bus": "CAN_BUS_1",
+      "pins": "PD0 / PD1"
+    },
+    "can2": {
+      "label": "CAN2",
+      "depends": ["can"],
+      "files": [],
+      "bus": "CAN_BUS_2",
+      "pins": "PB5 / PB6"
+    },
+    "can3": {
+      "label": "CAN3",
+      "depends": ["can"],
+      "files": [],
+      "bus": "CAN_BUS_3",
+      "pins": "PD12 / PD13"
+    },
+    "serial": {
+      "label": "Serial",
+      "depends": [],
+      "files": ["1_Middleware/Driver/Serial/drv_serial.c", "1_Middleware/Driver/Serial/drv_serial.h"]
+    },
+    "uart1": {
+      "label": "UART1",
+      "depends": ["serial"],
+      "files": [],
+      "port": "SERIAL_UART1",
+      "index": 0,
+      "hint": "115200 8N1"
+    },
+    "uart2": {
+      "label": "UART2",
+      "depends": ["serial"],
+      "files": [],
+      "port": "SERIAL_UART2",
+      "index": 1,
+      "hint": "RS485 · 1 Mbps"
+    },
+    "uart3": {
+      "label": "UART3",
+      "depends": ["serial"],
+      "files": [],
+      "port": "SERIAL_UART3",
+      "index": 2,
+      "hint": "RS485 · 1 Mbps"
+    },
+    "uart5": {
+      "label": "UART5",
+      "depends": ["serial"],
+      "files": [],
+      "port": "SERIAL_UART5",
+      "index": 3,
+      "hint": "SBUS · 100k 8E2"
+    },
+    "uart7": {
+      "label": "UART7",
+      "depends": ["serial"],
+      "files": [],
+      "port": "SERIAL_UART7",
+      "index": 4,
+      "hint": "115200 8N1"
+    },
+    "uart10": {
+      "label": "UART10",
+      "depends": ["serial"],
+      "files": [],
+      "port": "SERIAL_UART10",
+      "index": 5,
+      "hint": "115200 8N1"
+    },
+    "usb": {
+      "label": "USB CDC",
+      "depends": ["serial"],
+      "files": [],
+      "port": "SERIAL_USB",
+      "index": 6,
+      "hint": "USB 状态查询"
+    },
+    "sbus": {
+      "label": "SBUS 遥控",
+      "depends": ["uart5"],
+      "files": ["2_Device/Sbus/dvc_sbus.c", "2_Device/Sbus/dvc_sbus.h"]
+    },
+    "bmi088": {
+      "label": "BMI088",
+      "depends": [],
+      "files": ["2_Device/BSP/BMI088/bsp_bmi088.c", "2_Device/BSP/BMI088/bsp_bmi088.h"],
+      "hint": "SPI2"
+    },
+    "w25q64": {
+      "label": "W25Q64JV",
+      "depends": [],
+      "files": ["2_Device/BSP/W25Q64JV/bsp_w25q64.c", "2_Device/BSP/W25Q64JV/bsp_w25q64.h"],
+      "hint": "OSPI2"
+    },
+    "pid": {
+      "label": "PID",
+      "depends": [],
+      "files": ["1_Middleware/Algorithm/PID/alg_pid.c", "1_Middleware/Algorithm/PID/alg_pid.h"]
+    },
+    "dji": {
+      "label": "大疆 DJI",
+      "depends": ["can"],
+      "files": ["2_Device/Motor/Motor_DJI/dvc_motor_dji.c", "2_Device/Motor/Motor_DJI/dvc_motor_dji.h"]
+    },
+    "dm": {
+      "label": "达妙 DM",
+      "depends": ["can"],
+      "files": ["2_Device/Motor/Motor_DM/dvc_motor_dm.c", "2_Device/Motor/Motor_DM/dvc_motor_dm.h"]
+    },
+    "dm_group": {
+      "label": "达妙一拖四",
+      "depends": ["dm", "pid"],
+      "files": ["2_Device/Motor/Motor_DM/dvc_dm_group_control.c", "2_Device/Motor/Motor_DM/dvc_dm_group_control.h"]
+    },
+    "ht": {
+      "label": "高擎 HT",
+      "depends": ["can"],
+      "files": ["2_Device/Motor/Motor_HT/dvc_motor_ht.c", "2_Device/Motor/Motor_HT/dvc_motor_ht.h"]
+    },
+    "dsp": {
+      "label": "CMSIS-DSP",
+      "depends": [],
+      "files": [],
+      "available": false,
+      "reason": "仓库未提供 arm_math.h 和 Cortex-M7 硬浮点库",
+      "defines": ["ARM_MATH_CM7"],
+      "include_dir": null,
+      "library": null
+    }
+  },
+  "project": {
+    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,47}$",
+    "max_motors": 64
+  },
+  "buses": ["CAN_BUS_1", "CAN_BUS_2", "CAN_BUS_3"],
+  "drivers": {
+    "dji": {
+      "label": "大疆 DJI",
+      "models": {
+        "DJI_M3508": "M3508",
+        "DJI_M2006": "M2006",
+        "DJI_GM6020_VOLTAGE": "GM6020 · 电压",
+        "DJI_GM6020_CURRENT": "GM6020 · 电流"
+      },
+      "modes": {
+        "speed": "速度 PID",
+        "raw": "原始控制量"
+      },
+      "fields": ["model", "id", "mode", "limit"],
+      "modes_extra": {
+        "speed": ["kp", "ki", "kd", "integral_limit", "output_limit"]
+      },
+      "dependencies": {
+        "speed": ["pid"]
+      },
+      "id_max": 8,
+      "period_ms": 1,
+      "limits": {
+        "speed": [500, "rpm"],
+        "raw": [800, "刻度"]
+      }
+    },
+    "dm": {
+      "label": "达妙 DM",
+      "modes": {
+        "DM_MODE_MIT": "MIT · 力矩",
+        "DM_MODE_POS_VEL": "位置速度",
+        "DM_MODE_VELOCITY": "速度",
+        "DM_MODE_EMIT": "力位混合"
+      },
+      "fields": ["id", "master_id", "mode", "limit", "period_ms", "p_max", "v_max", "t_max", "i_max"],
+      "modes_extra": {
+        "DM_MODE_POS_VEL": ["speed_limit"],
+        "DM_MODE_EMIT": ["speed_limit", "current_limit"]
+      },
+      "id_max": 255,
+      "period_ms": 1,
+      "limits": {
+        "DM_MODE_MIT": [0.3, "N·m"],
+        "DM_MODE_POS_VEL": [1, "rad"],
+        "DM_MODE_VELOCITY": [1, "rad/s"],
+        "DM_MODE_EMIT": [1, "rad"]
+      }
+    },
+    "dm_group": {
+      "label": "达妙一拖四",
+      "modes": {
+        "DM_GROUP_CURRENT": "电流 · 力矩输入",
+        "DM_GROUP_VELOCITY": "速度环",
+        "DM_GROUP_POSITION": "位置环"
+      },
+      "fields": ["id", "mode", "limit", "gear_ratio", "torque_per_amp", "full_current_a"],
+      "modes_extra": {
+        "DM_GROUP_VELOCITY": ["kp", "ki", "kd", "integral_limit", "output_limit"],
+        "DM_GROUP_POSITION": ["kp", "ki", "kd", "integral_limit", "output_limit", "pos_kp", "pos_ki", "pos_kd", "pos_integral_limit", "pos_output_limit"]
+      },
+      "id_max": 8,
+      "period_ms": 1,
+      "limits": {
+        "DM_GROUP_CURRENT": [0.3, "N·m"],
+        "DM_GROUP_VELOCITY": [1, "rad/s"],
+        "DM_GROUP_POSITION": [1, "rad"]
+      },
+      "defaults": {
+        "kp": 0.1,
+        "integral_limit": 0,
+        "output_limit": 0.3
+      }
+    },
+    "ht": {
+      "label": "高擎 HT",
+      "models": {
+        "HT_4530": "HTDW-4530",
+        "HT_5036": "HTDW-5036"
+      },
+      "protocols": {
+        "HT_S2": "S2",
+        "HT_SDK_217": "SDK 2.1.7",
+        "HT_SDK_217_8353": "SDK 2.1.7 · 8353"
+      },
+      "modes": {
+        "HT_VELOCITY": "速度",
+        "HT_POSITION": "位置",
+        "HT_POSITION_LIMIT": "位置限速限矩",
+        "HT_TORQUE": "力矩",
+        "HT_BRAKE": "主动制动"
+      },
+      "fields": ["model", "protocol", "id", "mode", "limit", "period_ms"],
+      "modes_extra": {
+        "HT_POSITION_LIMIT": ["speed_limit", "torque_limit"]
+      },
+      "id_max": 126,
+      "period_ms": 10,
+      "limits": {
+        "HT_VELOCITY": [0.5, "rad/s"],
+        "HT_POSITION": [1, "rad"],
+        "HT_POSITION_LIMIT": [1, "rad"],
+        "HT_TORQUE": [0.3, "N·m"],
+        "HT_BRAKE": [0, "固定 0"]
+      }
+    }
+  },
+  "fields": {
+    "name": {
+      "label": "实例名称",
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+    },
+    "bus": {
+      "label": "挂载总线",
+      "type": "enum",
+      "source": "buses"
+    },
+    "driver": {
+      "label": "驱动",
+      "type": "enum",
+      "source": "drivers"
+    },
+    "model": {
+      "label": "电机型号",
+      "type": "enum",
+      "source": "models"
+    },
+    "protocol": {
+      "label": "协议",
+      "type": "enum",
+      "source": "protocols"
+    },
+    "mode": {
+      "label": "控制模式",
+      "type": "enum",
+      "source": "modes"
+    },
+    "id": {
+      "label": "电机编号",
+      "type": "integer",
+      "default": 1,
+      "min": 1,
+      "max": 255
+    },
+    "master_id": {
+      "label": "Master ID · RX",
+      "type": "integer",
+      "default": 0,
+      "min": 0,
+      "max": 2047
+    },
+    "tx_id": {
+      "label": "TX ID",
+      "type": "integer",
+      "derived": true,
+      "min": 0,
+      "max": 536870911
+    },
+    "rx_id": {
+      "label": "RX ID",
+      "type": "integer",
+      "derived": true,
+      "min": 0,
+      "max": 536870911
+    },
+    "limit": {
+      "label": "目标限幅",
+      "type": "number",
+      "default": 1,
+      "min": 0,
+      "max": 1000000
+    },
+    "period_ms": {
+      "label": "周期 · ms",
+      "type": "integer",
+      "default": 1,
+      "min": 1,
+      "max": 10
+    },
+    "p_max": {
+      "label": "PMAX · rad",
+      "type": "number",
+      "default": 12.5,
+      "min": 0.0001,
+      "max": 1000000
+    },
+    "v_max": {
+      "label": "VMAX · rad/s",
+      "type": "number",
+      "default": 25,
+      "min": 0.0001,
+      "max": 1000000
+    },
+    "t_max": {
+      "label": "TMAX · N·m",
+      "type": "number",
+      "default": 10,
+      "min": 0.0001,
+      "max": 1000000
+    },
+    "i_max": {
+      "label": "IMAX · A",
+      "type": "number",
+      "default": 10.261194,
+      "min": 0.0001,
+      "max": 1000000
+    },
+    "speed_limit": {
+      "label": "速度上限 · rad/s",
+      "type": "number",
+      "default": 1,
+      "min": 0.002,
+      "max": 1000000
+    },
+    "current_limit": {
+      "label": "电流上限 · A",
+      "type": "number",
+      "default": 0.3,
+      "min": 0.001,
+      "max": 1000000
+    },
+    "torque_limit": {
+      "label": "力矩上限 · N·m",
+      "type": "number",
+      "default": 0.3,
+      "min": 0.01,
+      "max": 1000000
+    },
+    "gear_ratio": {
+      "label": "减速比",
+      "type": "number",
+      "default": 10,
+      "min": 0.0001,
+      "max": 10000
+    },
+    "torque_per_amp": {
+      "label": "力矩常数 · N·m/A",
+      "type": "number",
+      "default": 0.12,
+      "min": 0.0001,
+      "max": 10000
+    },
+    "full_current_a": {
+      "label": "满量程电流 · A",
+      "type": "number",
+      "default": 10.261194,
+      "min": 0.0001,
+      "max": 10000
+    },
+    "kp": {
+      "label": "速度环Kp",
+      "type": "number",
+      "default": 1,
+      "min": 0,
+      "max": 1000000
+    },
+    "ki": {
+      "label": "速度环Ki",
+      "type": "number",
+      "default": 0,
+      "min": 0,
+      "max": 1000000
+    },
+    "kd": {
+      "label": "速度环Kd",
+      "type": "number",
+      "default": 0,
+      "min": 0,
+      "max": 1000000
+    },
+    "integral_limit": {
+      "label": "速度环积分限幅",
+      "type": "number",
+      "default": 200,
+      "min": 0,
+      "max": 1000000
+    },
+    "output_limit": {
+      "label": "速度环输出限幅",
+      "type": "number",
+      "default": 800,
+      "min": 0.0001,
+      "max": 1000000
+    },
+    "pos_kp": {
+      "label": "位置环Kp",
+      "type": "number",
+      "default": 1,
+      "min": 0,
+      "max": 1000000
+    },
+    "pos_ki": {
+      "label": "位置环Ki",
+      "type": "number",
+      "default": 0,
+      "min": 0,
+      "max": 1000000
+    },
+    "pos_kd": {
+      "label": "位置环Kd",
+      "type": "number",
+      "default": 0,
+      "min": 0,
+      "max": 1000000
+    },
+    "pos_integral_limit": {
+      "label": "位置环积分限幅",
+      "type": "number",
+      "default": 0,
+      "min": 0,
+      "max": 1000000
+    },
+    "pos_output_limit": {
+      "label": "位置环输出限幅",
+      "type": "number",
+      "default": 1,
+      "min": 0.0001,
+      "max": 1000000
+    }
+  },
+  "rules": {
+    "required": ["name", "driver", "bus", "id", "mode"],
+    "can_key": ["bus", "extended", "identifier"],
+    "conflicts": ["tx_tx", "rx_rx", "tx_rx", "slot", "family", "name", "disabled_bus"],
+    "shared_tx": ["dji 同系列同组不同槽", "dm_group 同组不同槽", "传统达妙 0x7FF 查询按独立 CAN_ID 寻址"],
+    "dji": {
+      "c6": [512, 511],
+      "gimbal_voltage": [511, 767],
+      "gimbal_current": [510, 766],
+      "feedback": [512, 516]
+    },
+    "dm": {
+      "offset": {
+        "DM_MODE_MIT": 0,
+        "DM_MODE_POS_VEL": 256,
+        "DM_MODE_VELOCITY": 512,
+        "DM_MODE_EMIT": 768
+      },
+      "query": 2047
+    },
+    "dm_group": {
+      "tx": [1022, 1278],
+      "rx_base": 768
+    },
+    "ht": {
+      "s2_tx": 98304,
+      "s2_rx": 65536,
+      "sdk_query": 32768,
+      "rx_shift": 8
+    }
+  }
+}

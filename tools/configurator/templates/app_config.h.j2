@@ -1,0 +1,24 @@
+/* 自动生成，修改工程根目录的 project_config.json 后请重新生成。 */
+#ifndef DM02_APP_CONFIG_H
+#define DM02_APP_CONFIG_H
+
+{% for key in modules %}
+#define APP_USE_{{ key | upper }} {{ 1 if key in enabled else 0 }}
+{% endfor %}
+
+/* 位序分别与 can_bus_t、serial_port_t 保持一致。 */
+#define APP_CAN_MASK {{ can_mask }}u
+#define APP_SERIAL_MASK {{ serial_mask }}u
+#define APP_MOTOR_COUNT {{ motors | length }}
+#define APP_GROUP_COUNT {{ groups | length }}
+#define APP_DJI_PID {{ 1 if dji_pid else 0 }}
+
+/* 用名字访问轴，不依赖配置中的先后顺序。 */
+typedef enum {
+{% for motor in motors %}
+    AXIS_{{ motor.name | upper }},
+{% endfor %}
+    AXIS_COUNT
+} motor_axis_t;
+
+#endif

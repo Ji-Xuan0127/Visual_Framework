@@ -1,0 +1,19 @@
+# 自动生成。只筛选清单中已知的源文件，保留用户新增的任务与驱动。
+set(APP_CATALOG_SOURCES
+{% for path in catalog %}
+    "{{ path }}"
+{% endfor %}
+)
+set(APP_ENABLED_SOURCES
+{% for path in selected %}
+    "{{ path }}"
+{% endfor %}
+)
+list(REMOVE_ITEM USER_SOURCES ${APP_CATALOG_SOURCES})
+list(APPEND USER_SOURCES ${APP_ENABLED_SOURCES})
+target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE DM02_GENERATED=1)
+{% if 'dsp' in enabled %}
+target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE {{ modules.dsp.defines | join(" ") }})
+target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/{{ modules.dsp.include_dir }}")
+target_link_libraries(${CMAKE_PROJECT_NAME} "${CMAKE_CURRENT_SOURCE_DIR}/{{ modules.dsp.library }}")
+{% endif %}

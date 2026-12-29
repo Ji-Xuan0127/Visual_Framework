@@ -15,3 +15,6 @@
 compile_commands.json
 CMakeUserPresets.json
 .mxproject
+__pycache__/
+*.py[cod]
+/tools/configurator/.venv/

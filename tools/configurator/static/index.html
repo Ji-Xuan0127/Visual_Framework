@@ -1,0 +1,741 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DM-MC02 · 工程配置器</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  color-scheme: light;
+  --ink:#172a38; --sub:#566a77; --muted:#617783; --line:#dce4e8; --soft:#f4f7f8;
+  --accent:#006f63; --tint:#e7f6f1; --warn:#ad3a29; --radius:13px;
+  --mono:Consolas,"Cascadia Code",monospace;
+  font:14px/1.55 "Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif;
+  color:var(--ink); background:#f1f4f6;
+}
+* {box-sizing:border-box}
+body,h1,h2,h3,p {margin:0}
+button,input,select,textarea {font:inherit;color:inherit;min-width:0}
+button,select,summary,label:has(input[type=checkbox]) {cursor:pointer}
+button {
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;font-weight:600;
+  background:white;border:1px solid #cfdbdf;border-radius:8px;min-height:36px;padding:7px 13px;
+  transition:background-color .15s,border-color .15s;
+}
+button:hover:not(:disabled) {background:var(--soft);border-color:#9aaeb6}
+button:disabled {opacity:.48;cursor:not-allowed}
+button.primary {background:var(--accent);color:white;border-color:var(--accent)}
+button.primary:hover:not(:disabled) {background:#00584e}
+button.bare {background:none;border-color:transparent;font-weight:500;color:var(--sub);padding:4px 7px}
+button.icon {width:32px;min-height:32px;padding:0}
+button.danger:hover:not(:disabled) {color:var(--warn);background:#fff0ed;border-color:#ffcec4}
+button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible,textarea:focus-visible {
+  outline:3px solid #72cdbbaa;outline-offset:2px
+}
+input:not([type=checkbox]),select,textarea {
+  width:100%;border:1px solid #cfdadd;background:#fff;border-radius:7px;padding:8px 10px;line-height:1.4;
+}
+select {padding-right:4px}
+textarea {resize:vertical;overflow-wrap:anywhere;display:block}
+input[readonly] {color:var(--sub);background:#f5f8f9}
+input:invalid:not(:disabled) {border-color:#c98c80}
+input[type=checkbox] {accent-color:var(--accent);width:15px;height:15px;margin:0;flex:none}
+[hidden] {display:none!important}
+svg {width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+small,.muted {font-size:12px;color:var(--muted)}
+code,.mono {font-family:var(--mono);font-size:13px}
+h1 {font-size:18px;letter-spacing:.5px;line-height:1.25}
+h2 {font-size:16px}
+h3 {font-size:13px}
+.row {display:flex;align-items:center;gap:9px;min-width:0}
+.spread {justify-content:space-between}
+.wrap {flex-wrap:wrap}
+.fill {flex:1;min-width:0}
+.shell {width:min(1540px,100%);margin:auto;padding:0 clamp(16px,2.6vw,44px)}
+header {background:#fff;border-bottom:1px solid var(--line)}
+header .shell {min-height:72px}
+.mark {display:grid;place-items:center;width:40px;height:40px;border-radius:11px;color:#99f1d6;background:#113e3b}
+.mark svg {width:28px;height:28px}
+.brand {gap:13px}
+.board {font:13px var(--mono);border-left:1px solid var(--line);padding:3px 0 3px 19px;margin-left:8px;color:var(--sub)}
+.dot {display:inline-block;width:7px;height:7px;border-radius:50%;background:#00a075}
+.status {font-size:12px;color:var(--accent);gap:7px;margin-right:12px}
+main.shell {display:grid;grid-template-columns:226px minmax(0,1fr) 292px;gap:20px;
+  padding-top:24px;padding-bottom:32px;align-items:start}
+.panel,.motor,.blank {background:#fff;border:1px solid var(--line);border-radius:var(--radius);
+  box-shadow:0 2px 3px rgba(30,55,70,.025)}
+.pad {padding:18px}
+.panel-title {padding:17px 18px 14px}
+.panel-title svg {color:var(--accent)}
+.section {border-top:1px solid #e6ecef;padding:13px 18px}
+.section h3,.subhead {color:var(--sub);font-size:12px;margin-bottom:8px;letter-spacing:.4px}
+.check {display:flex;align-items:center;gap:8px;padding:5px 0;min-height:32px;font-size:13px}
+.check small {margin-left:auto;text-align:right;font-size:11px}
+.check:has(input:disabled) {cursor:default}
+.check:has(input:disabled:not(:checked)) {color:#7b8994}
+.check:has(input:checked) .bus-marker {background:var(--bus)}
+.bus-marker {width:7px;height:7px;border-radius:50%;background:#c2cdd3}
+.can1 {--bus:#087c70;--pale:#e5f5ef}
+.can2 {--bus:#3764be;--pale:#ecf1ff}
+.can3 {--bus:#89541a;--pale:#fff2de}
+.ports {display:grid;grid-template-columns:1fr 1fr;gap:5px 8px;margin-top:8px}
+.ports label {padding:5px 7px;background:var(--soft);border:1px solid #e5ebee;border-radius:6px;min-height:0;font:12px var(--mono)}
+.ports label:has(input:checked) {color:var(--accent);border-color:#beded6;background:#f3fbf8}
+.ports small {display:none}
+.ports input {width:13px;height:13px}
+summary {font-size:13px;color:var(--sub);font-weight:600}
+summary::marker {color:#77909c}
+.hint {font-size:12px;color:var(--sub);margin-top:7px;overflow-wrap:anywhere}
+.titlebar {margin:1px 0 15px}
+.titlebar h2 {font-size:21px;letter-spacing:.5px}
+.titlebar .count {font:600 13px var(--mono);color:var(--sub);background:#e1e8ed;padding:3px 8px;border-radius:7px}
+#buses {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:15px}
+.bus {display:block;min-height:81px;padding:11px 13px;border-radius:11px;text-align:left;border-color:var(--line);
+  background:#fff;font-weight:500}
+.bus b {font:600 14px var(--mono);color:var(--bus)}
+.bus strong {font-size:18px;line-height:1}
+.bus .row small {font-size:11px}
+.bus.active, .bus:hover:not(:disabled) {border-color:var(--bus);background:var(--pale)}
+.bus.off {--bus:#81939e;--pale:#edf1f3;background:#f8fafb}
+.rail {display:flex;align-items:center;gap:6px;margin-top:12px;color:var(--bus)}
+.rail:before,.rail:after {content:"";height:1px;background:currentColor;opacity:.42}
+.rail:before {width:12px}
+.rail:after {flex:1}
+.rail i {width:7px;height:7px;border:1.5px solid;border-radius:2px}
+.rail i.on {background:currentColor}
+.rail span {font:11px var(--mono)}
+#motors {display:grid;gap:12px}
+.motor {min-width:0}
+.motor.open {border-color:#b7cdd0;box-shadow:0 3px 10px #13293308}
+.motor-top {display:flex;gap:3px;align-items:center;padding:10px 12px 10px 15px}
+button.expand {text-align:left;justify-content:start;gap:11px;flex:1;padding:4px 0;border:0;background:transparent}
+button.expand:hover:not(:disabled) {background:none;color:var(--accent)}
+.motor-icon {display:grid;place-items:center;height:39px;width:39px;border-radius:9px;flex:none;color:var(--bus);background:var(--pale)}
+.motor-icon svg {width:25px;height:25px}
+.motor-name {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 15px var(--mono)}
+.model {display:block;font-size:12px;color:var(--muted);font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip {font:600 12px var(--mono);padding:4px 8px;white-space:nowrap;border-radius:6px;color:var(--bus);background:var(--pale)}
+.quick-ids {font:12px var(--mono);color:var(--sub);margin-right:6px}
+.caret {width:16px;color:var(--muted);margin:0 6px}
+.open .caret {transform:rotate(180deg)}
+.motor-body {border-top:1px solid #e6ecef;padding:15px 17px 16px}
+.fields {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 13px}
+.field {display:block;min-width:0;font-size:13px}
+.field>span {font-size:12px;color:var(--sub);display:block;margin-bottom:5px}
+.field input {font-family:var(--mono)}
+.field input:not([type=checkbox]),.field select {height:37px}
+.advanced {margin-top:13px;padding-top:11px;border-top:1px solid #ebeff1}
+.advanced .fields {margin-top:12px}
+.address {display:flex;align-items:center;flex-wrap:wrap;gap:5px 13px;background:var(--soft);
+  color:var(--sub);border-radius:7px;margin-top:14px;padding:9px 11px;font-size:12px}
+.address b {color:var(--ink);font:600 13px var(--mono)}
+.address svg {width:15px;height:15px}
+.blank {padding:36px 18px;text-align:center;color:var(--sub)}
+.blank svg {width:34px;height:34px;color:var(--accent)}
+.blank p {margin:8px 0 16px}
+.note {font-size:12px;line-height:1.7;color:var(--muted);margin:13px 2px;align-items:flex-start}
+.note svg {width:16px;height:16px;margin-top:2px}
+#project .field {margin-bottom:13px}
+#mode {color:var(--accent);font-size:12px;white-space:nowrap}
+#dest {display:block;color:var(--sub);overflow-wrap:anywhere;font-size:12px}
+#checks {background:#f6fbf9;border:1px solid #cfe8e1;padding:12px;border-radius:9px;margin:16px 0}
+#checks h3 {color:var(--accent)}
+#checks.invalid {background:#fff6f3;border-color:#f1ccc3}
+#checks.invalid h3,#checks.invalid .issues {color:var(--warn)}
+.issues {font-size:12px;overflow-wrap:anywhere;max-height:210px;overflow:auto;line-height:1.75}
+.issues p {margin-top:6px}
+#checks details {margin-top:8px}
+#checks summary {font-size:12px;font-weight:500}
+#generate {width:100%;min-height:42px}
+.build-row {margin-top:10px;display:grid;grid-template-columns:98px 1fr;gap:8px}
+.build-row select {font:13px var(--mono)}
+#project {position:sticky;top:16px;min-width:0}
+#result {font-size:12px;color:var(--accent);overflow-wrap:anywhere;margin-top:10px;white-space:pre-line}
+#result.error {color:var(--warn)}
+#result:empty {display:none}
+#logButton {width:100%;margin-top:6px}
+dialog {padding:22px;border:1px solid var(--line);border-radius:16px;color:var(--ink);
+  box-shadow:0 24px 70px #0e29372e;width:min(470px,94vw);max-height:90vh}
+dialog::backdrop {background:#10263468;backdrop-filter:blur(2px)}
+dialog h2 {font-size:18px}
+dialog p, dialog .field {margin:15px 0}
+.actions {display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
+#logDialog {width:min(910px,95vw)}
+pre {font:13px/1.55 var(--mono);background:#11262e;color:#d4eee9;padding:16px;border-radius:10px;
+  white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;max-height:60vh}
+#loadError {color:var(--warn);overflow-wrap:anywhere}
+#drivers {display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px}
+#drivers button {display:block;padding:16px;text-align:left}
+#drivers small {display:block;font-weight:400;margin-top:5px}
+#drivers button:hover {border-color:var(--accent);background:var(--tint)}
+#toast {position:fixed;bottom:24px;left:50%;transform:translateX(-50%);color:white;background:#193c3c;
+  font-size:13px;line-height:1.65;border-radius:9px;padding:11px 18px;box-shadow:0 8px 30px #13323426;
+  max-width:90vw;width:max-content;overflow-wrap:anywhere;z-index:5}
+@media(max-width:1220px) {
+ .quick-ids {display:none}
+ main.shell {grid-template-columns:198px minmax(0,1fr) 262px;gap:14px}
+ .section,.pad,.panel-title {padding-left:14px;padding-right:14px}
+ .fields {grid-template-columns:repeat(2,minmax(0,1fr))}
+ .bus {padding:10px}
+ .motor-top {padding-left:11px;padding-right:9px}
+ .motor-top .icon {width:28px}
+}
+@media(max-width:1030px) {
+ .shell {padding-left:16px;padding-right:16px}
+ main.shell {grid-template-columns:minmax(0,1fr) 265px}
+ #modules {grid-row:2;grid-column:2}
+ #project {position:static;grid-column:2;grid-row:1}
+ #work {grid-column:1;grid-row:1/3}
+ .board,.status {display:none}
+}
+@media(max-width:760px) {
+ header .shell {min-height:65px}
+ main.shell {display:flex;flex-direction:column;padding-top:14px}
+ main.shell>*,#project {width:100%}
+ #modules {display:grid;grid-template-columns:1fr 1fr}
+ #modules .panel-title {grid-column:1/-1}
+ #modules .section {padding:10px 13px}
+ #modules .section:nth-child(odd) {border-left:1px solid var(--line)}
+ #modules .section h3 {margin-bottom:4px}
+ .brand {gap:8px}
+ .brand h1 {font-size:16px}
+ .brand small {display:none}
+ .mark {width:32px;height:32px}
+ .mark svg {width:23px;height:23px}
+ header button {font-size:12px;padding:6px 9px;gap:4px}
+ .titlebar {margin-top:6px}
+ .titlebar h2 {font-size:18px}
+ #buses {gap:6px}
+ .bus {padding:8px;min-height:63px}
+ .bus .row {gap:4px}
+ .bus strong,.bus b {font-size:13px}
+ .bus .row small {display:none}
+ .motor-icon {width:32px;height:32px}
+ .motor-icon svg {width:21px;height:21px}
+ .motor-top button.expand {gap:7px}
+ .caret {display:none}
+ .fields {gap:10px}
+ .motor-body {padding:12px}
+}
+@media(max-width:450px) {
+ .shell {padding-left:11px;padding-right:11px}
+ .ports {gap:5px}
+ .ports label {font-size:11px;gap:4px;padding:4px}
+ .check small {display:none}
+ .motor-name {font-size:14px}
+ .model {font-size:11px}
+ .chip {font-size:11px;padding:4px 5px}
+ .mark {display:none}
+ .titlebar button {font-size:12px;padding:7px}
+}
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+<symbol id="board" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3M9 12l2 2 4-5"/></symbol>
+<symbol id="folder" viewBox="0 0 24 24"><path d="M3 19V5a1 1 0 0 1 1-1h6l2 3h7a1 1 0 0 1 1 1v2M3 19l3-9h16l-3 10H4z"/></symbol>
+<symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+<symbol id="sliders" viewBox="0 0 24 24"><path d="M3 6h4m4 0h10M3 18h10m4 0h4M3 12h10m4 0h4"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="15" cy="18" r="2"/></symbol>
+<symbol id="motor" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="12" r="3.5"/><path d="M12 5v1m0 12v1M5 12h1m12 0h1M7 7l.7.7m8.6 8.6.7.7M7 17l.7-.7m8.6-8.6L17 7"/></symbol>
+<symbol id="chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h1"/></symbol>
+<symbol id="trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 14h12l1-14M10 10v6m4-6v6"/></symbol>
+<symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8v.3"/></symbol>
+<symbol id="ok" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></symbol>
+<symbol id="export" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
+<symbol id="hammer" viewBox="0 0 24 24"><path d="m3 18 10-10 3 3L6 21H3zM9 4l3-2 9 9-3 3z"/></symbol>
+<symbol id="link" viewBox="0 0 24 24"><path d="M4 8h16m-4-4 4 4-4 4m4 4H4m4-4-4 4 4 4"/></symbol>
+</svg>
+<header>
+ <div class="shell row spread">
+  <div class="brand row">
+   <span class="mark"><svg><use href="#board"/></svg></span>
+   <h1>工程配置器</h1>
+   <span class="board">DM-MC02 &nbsp; / &nbsp; STM32H723VGT6</span>
+  </div>
+  <div class="row">
+   <span class="status row"><i class="dot"></i>本地运行</span>
+   <button id="new"><svg><use href="#plus"/></svg>新建</button>
+   <button id="open"><svg><use href="#folder"/></svg>打开工程</button>
+  </div>
+ </div>
+</header>
+<main class="shell">
+ <aside id="modules" class="panel">
+  <div class="panel-title row"><svg><use href="#sliders"/></svg><h2>硬件模块</h2></div>
+ </aside>
+ <section id="work">
+  <div class="titlebar row spread">
+   <div class="row"><h2>电机配置</h2><span class="count" id="count">0</span></div>
+   <div class="row"><button class="bare" id="all" hidden>显示全部</button>
+    <button class="primary" id="add"><svg><use href="#plus"/></svg>添加电机</button></div>
+  </div>
+  <div id="buses" aria-label="按 CAN 总线筛选"></div>
+  <div id="motors"></div>
+  <div class="note row"><svg><use href="#info"/></svg>
+   <span>点击总线卡片筛选电机。ID 由驱动协议推导，添加实例不会自动解锁或发送运动指令。</span></div>
+ </section>
+ <aside id="project" class="panel">
+  <div class="panel-title row spread">
+   <div class="row"><svg><use href="#folder"/></svg><h2>工程设置</h2></div><span id="mode">新建工程</span>
+  </div>
+  <div class="section">
+   <label class="field"><span>工程名称</span>
+    <input id="projectName" autocomplete="off" spellcheck="false" required maxlength="48"></label>
+   <label class="field"><span id="pathLabel">导出到父目录</span>
+    <textarea class="mono" id="directory" rows="2" spellcheck="false" placeholder="D:\STM32_Project\Exports"></textarea></label>
+   <span id="dest"></span>
+   <div id="checks" aria-live="polite"><h3>正在加载配置…</h3></div>
+   <button id="generate" class="primary" disabled><svg><use href="#export"/></svg><span>生成工程</span></button>
+   <div class="build-row">
+    <select id="preset" aria-label="构建类型"><option>Debug</option><option>Release</option></select>
+    <button id="build" disabled><svg><use href="#hammer"/></svg><span>编译工程</span></button>
+   </div>
+   <div id="result" role="status"></div>
+   <button id="logButton" class="bare" hidden>查看编译日志</button>
+  </div>
+  <div class="section">
+   <h3>生成范围</h3>
+   <p class="hint" id="scope">首次导出完整固件工程。后续生成只更新配置和生成文件，保留 4_Task 下的手写代码。</p>
+  </div>
+ </aside>
+</main>
+<dialog id="loadDialog">
+ <form id="loadForm">
+  <h2>打开已有工程</h2>
+  <label class="field"><span>工程根目录</span>
+   <textarea id="loadPath" class="mono" rows="3" required spellcheck="false" placeholder="D:\STM32_Project\Chassis"></textarea></label>
+  <p class="hint">选择包含 project_config.json 的受信任工程。加载仅回显配置，编译会执行该工程的 CMake 脚本。</p>
+  <p id="loadError" role="alert"></p>
+  <div class="actions"><button type="button" data-close>取消</button><button class="primary" type="submit">加载配置</button></div>
+ </form>
+</dialog>
+<dialog id="addDialog">
+ <h2>添加电机</h2>
+ <label class="field"><span>挂载总线</span><select id="newBus"></select></label>
+ <p class="hint">添加时自动启用所选总线与相关驱动。</p>
+ <div id="drivers"></div><div class="actions"><button data-close>取消</button></div>
+</dialog>
+<dialog id="newDialog">
+ <h2>新建工程</h2>
+ <p>选择初始配置。当前未生成的修改将被替换，磁盘上的工程会保留。</p>
+ <div class="actions wrap"><button data-close>取消</button><button id="empty">空白配置</button>
+  <button id="example" class="primary">三轴示例</button></div>
+</dialog>
+<dialog id="logDialog">
+ <div class="row spread"><h2 id="logTitle">编译日志</h2><button data-close>关闭</button></div>
+ <pre id="log"></pre>
+</dialog>
+<div id="toast" hidden role="status"></div>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const icon = id => '<svg aria-hidden="true"><use href="#' + id + '"/></svg>';
+const esc = x => String(x ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const hex = x => "0x" + x.toString(16).toUpperCase().padStart(3,"0");
+const busKey = bus => "can" + bus.slice(-1);
+const clone = obj => JSON.parse(JSON.stringify(obj));
+let manifest, cfg, report, revision = "", filter = "", active = 0;
+let dirty = true, busy = false, pending = false, sequence = 0, timer, toastTimer;
+
+async function api(route, body) {
+  const response = await fetch("/api/" + route, body === undefined ? {} :
+    {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.errors?.join("\n") || data.detail?.[0]?.msg || "请求失败，请检查服务");
+  return data;
+}
+function toast(message) {
+  clearTimeout(toastTimer);
+  $("toast").textContent = message;
+  $("toast").hidden = false;
+  toastTimer = setTimeout(() => $("toast").hidden = true,3500);
+}
+function message(text, error = false) {
+  $("result").textContent = text;
+  $("result").classList.toggle("error",error);
+}
+function choose(key, on) {
+  const list = new Set(cfg.modules);
+  if (on) list.add(key); else list.delete(key);
+  cfg.modules = [...list];
+}
+function buttons() {
+  $("generate").disabled = busy || pending || !report?.ok || !$("directory").value.trim();
+  $("build").disabled = busy || pending || !revision || dirty || !report?.ok;
+  $("generate").querySelector("span").textContent = revision ? "增量生成" : "生成工程";
+}
+function freeze(on) {
+  busy = on;
+  document.querySelector("main").inert = on;
+  document.querySelector("header").inert = on;
+  buttons();
+}
+
+function renderModules() {
+  const row = key => {
+    const m = manifest.modules[key], bus = m.bus;
+    const extra = m.pins || m.hint || (key === "dsp" ? "缺少库" : "");
+    return `<label class="check ${bus ? key : ''}" title="${esc(m.reason || m.hint || m.label)}">
+      <input type="checkbox" data-module="${key}" ${m.available===false ? "disabled" : ""}>
+      ${bus ? '<i class="bus-marker"></i>':''}${esc(m.label)}
+      <small data-extra="${esc(extra)}">${esc(extra)}</small></label>`;
+  };
+  const modules=$("modules");
+  modules.insertAdjacentHTML("beforeend",`
+    <div class="section"><h3>CAN 总线 · 1 Mbit/s</h3>${["can1","can2","can3"].map(row).join("")}</div>
+    <div class="section"><h3>串口与通信</h3>${row("serial")}
+     <div class="ports">${["uart1","uart2","uart3","uart5","uart7","uart10"].map(row).join("")}</div>
+     ${row("usb")}${row("sbus")}
+    </div>
+    <div class="section"><h3>板载设备与算法</h3>${["bmi088","w25q64","pid","dsp"].map(row).join("")}
+    <p class="hint">板载基础与 TIM5 始终启用。</p></div>
+    <div class="section"><details><summary>电机驱动库</summary>
+    <p class="hint">实例会自动引入驱动，也可单独选用协议库。</p>
+    ${Object.keys(manifest.drivers).map(row).join("")}</details></div>`);
+  modules.onchange = e => {
+    const key = e.target.dataset.module;
+    if (!key) return;
+    const on = e.target.checked;
+    choose(key,on);
+    if (key === "serial" && !on) {
+      for (const [k,v] of Object.entries(manifest.modules)) if (v.port || k==="sbus") choose(k,false);
+    }
+    if (key === "uart5" && !on) choose("sbus",false);
+    renderBuses();
+    change(0);
+  };
+}
+function syncModules() {
+  for (const input of $("modules").querySelectorAll("[data-module]")) {
+    const k=input.dataset.module, spec=manifest.modules[k];
+    const auto=report?.added.includes(k);
+    input.checked=!!auto || cfg.modules.includes(k);
+    // 串口父开关可一键关闭全部端口，其余自动依赖随使用者移除。
+    input.disabled=spec.available===false || (auto && k!=="serial" && k!=="uart5");
+    const tag=input.parentElement.querySelector("small");
+    tag.textContent=auto && !spec.port ? "自动" : tag.dataset.extra;
+  }
+}
+function renderBuses() {
+  $("all").hidden=!filter;
+  const shown=cfg.motors.filter(m=>!filter||m.bus===filter).length;
+  $("count").textContent=filter ? shown+" / "+cfg.motors.length : shown;
+  $("buses").innerHTML = manifest.buses.map(bus=>{
+    const key=busKey(bus), n=cfg.motors.filter(m=>m.bus===bus).length;
+    const enabled=cfg.modules.includes(key);
+    return `<button class="bus ${key} ${filter===bus?'active':''} ${enabled?'':'off'}"
+      data-bus="${bus}" aria-pressed="${filter===bus}" title="筛选 ${key.toUpperCase()}">
+      <span class="row spread"><b>${key.toUpperCase()}</b>
+        <span class="row"><strong>${n}</strong><small>${enabled?'台电机':'已关闭'}</small></span>
+      </span>
+      <span class="rail">${Array.from({length:4},(_,i)=>`<i class="${i<n?'on':''}"></i>`).join("")}
+      ${n>4?`<span>+${n-4}</span>`:""}</span></button>`;
+  }).join("");
+}
+function modeFields(m) {
+  const spec=manifest.drivers[m.driver];
+  return [...spec.fields,...(spec.modes_extra[m.mode]||[])];
+}
+function fillDefaults(m) {
+  const d=manifest.drivers[m.driver];
+  for(const k of modeFields(m)) {
+    if (k in m) continue;
+    const f=manifest.fields[k];
+    m[k]= f.type==="enum" ? Object.keys(d[f.source])[0] :
+      k==="limit" ? d.limits[m.mode][0] : k==="period_ms" ? d.period_ms :
+      (d.defaults?.[k] ?? f.default);
+  }
+  return m;
+}
+function field(m,k) {
+  const spec=manifest.drivers[m.driver], f=manifest.fields[k];
+  let label=f.label, control;
+  if (k==="limit") label+=" · "+spec.limits[m.mode][1];
+  if (k==="id") label+=" · 1–"+(m.model?.startsWith("DJI_GM") ? 7 : spec.id_max);
+  if (f.type==="enum") {
+    const options=k==="bus" ? Object.fromEntries(manifest.buses.map(b=>[b,busKey(b).toUpperCase()])) : spec[f.source];
+    control=`<select data-key="${k}">${Object.entries(options).map(([v,text])=>
+      `<option value="${v}" ${v===m[k]?"selected":""}>${esc(text)}</option>`).join("")}</select>`;
+  } else {
+    const numeric=f.type!=="string" && !["id","master_id"].includes(k);
+    const attr=numeric ? `type="number" min="${f.min}" max="${f.max}" step="${f.type==='integer'?1:'any'}"` :
+      `type="text" spellcheck="false" maxlength="${k==='name'?32:10}"`;
+    control=`<input required data-key="${k}" ${attr} value="${esc(m[k])}" autocomplete="off"
+      ${m.mode==="HT_BRAKE" && k==="limit"?"readonly":""}>`;
+  }
+  return `<label class="field"><span>${esc(label)}</span>${control}</label>`;
+}
+function renderMotors() {
+  renderBuses();
+  $("motors").innerHTML=cfg.motors.map((m,i)=>{
+    if(filter && m.bus!==filter) return "";
+    const d=manifest.drivers[m.driver], open=active===i;
+    const extra=modeFields(m).filter(k=>!["model","id","master_id","mode","protocol","limit","period_ms"].includes(k));
+    const core=["name","bus",...d.fields.filter(k=>!extra.includes(k))];
+    return `<article class="motor ${busKey(m.bus)} ${open?'open':''}" data-i="${i}">
+      <div class="motor-top">
+       <button class="expand" data-action="toggle" aria-expanded="${open}">
+        <span class="motor-icon">${icon("motor")}</span>
+        <span class="fill"><span class="motor-name">${esc(m.name)||"未命名"}</span>
+        <span class="model">${esc(d.label)} ${esc(d.models?.[m.model]||"")} · ${esc(d.modes[m.mode])} · #<span>${esc(m.id)}</span></span></span>
+        ${open?"":`<span class="quick-ids" data-quick="${i}"></span>`}
+        <span class="chip">${busKey(m.bus).toUpperCase()}</span>
+        <svg class="caret"><use href="#chev"/></svg>
+       </button>
+       <button class="bare icon" data-action="duplicate" title="复制实例" aria-label="复制实例">${icon("copy")}</button>
+       <button class="bare icon danger" data-action="remove" title="移除实例" aria-label="移除实例">${icon("trash")}</button>
+      </div>
+      ${open?`<div class="motor-body">
+        <div class="fields">${core.map(k=>field(m,k)).join("")}</div>
+        <div class="address" data-address="${i}">正在计算总线地址…</div>
+        ${extra.length?`<details class="advanced"><summary>${m.driver==="dji"?"速度环 PID":m.driver==="dm_group"?"标定与控制参数":"量程与限制"}</summary>
+          <div class="fields">${extra.map(k=>field(m,k)).join("")}</div></details>`:""}
+      </div>`:""}
+    </article>`;
+  }).join("") || `<div class="blank">${icon("motor")}<p>${filter?busKey(filter).toUpperCase():"当前工程"} 暂无电机</p>
+      <button data-action="add">添加电机</button></div>`;
+  addresses();
+}
+function addresses() {
+  for (const hint of document.querySelectorAll("[data-quick]")) {
+    const a=report?.frames[Number(hint.dataset.quick)];
+    hint.textContent=a ? "TX "+hex(a.tx_id)+"　RX "+hex(a.rx_id) : "";
+  }
+  for (const box of document.querySelectorAll("[data-address]")) {
+    const a=report?.frames[Number(box.dataset.address)];
+    box.innerHTML = !a ? (pending?"正在校验…":"请检查实例参数") :
+      `${icon("link")}<span>TX <b>${hex(a.tx_id)}</b> ${a.tx_extended?"扩展":"标准"}</span>
+       <span>RX <b>${hex(a.rx_id)}</b> ${a.rx_extended.length===2?"标准 / 扩展":a.rx_extended[0]?"扩展":"标准"}</span>
+       ${a.slot!==null?`<span>共享帧 · 槽 ${a.slot+1}</span>`:""}
+       ${a.query_id!==null?`<span>查询 <b>${hex(a.query_id)}</b></span>`:""}`;
+  }
+}
+
+function openAdd() {
+  $("newBus").value=filter || manifest.buses.find(b=>cfg.modules.includes(busKey(b))) || manifest.buses[0];
+  $("addDialog").showModal();
+}
+function insert(driver,bus,original) {
+  if(cfg.motors.length>=manifest.project.max_motors) return toast("已达到本工程电机数量上限");
+  const d=manifest.drivers[driver];
+  const m=original ? clone(original) : {driver,bus,mode:Object.keys(d.modes)[0]};
+  const same=cfg.motors.filter(other=>other.bus===bus && other.driver===driver);
+  const max=m.model?.startsWith("DJI_GM") ? 7 : d.id_max;
+  const used=new Set();
+  // 连续添加达妙电机时，避免把上一台的 Master ID 用作下一台的发送地址。
+  for (const frame of report?.frames || []) {
+    if(!frame || frame.bus!==bus) continue;
+    if(!frame.tx_extended) used.add(frame.tx_id);
+    if(frame.rx_extended.includes(false)) used.add(frame.rx_id);
+  }
+  const offset=manifest.rules.dm.offset[m.mode];
+  const available=Array.from({length:max},(_,i)=>i+1).find(n=>
+    !same.some(x=>Number(x.id)===n) && (driver!=="dm" || !used.has(offset+n)));
+  if(!available) return toast("该总线的同类电机编号已用完");
+  m.id=available;
+  if(driver==="dm") {
+    used.add(available+offset);
+    m.master_id=used.has(0) ? 0x100+available : 0;
+    while(used.has(m.master_id)) m.master_id++;
+  }
+  let n=1;
+  do {m.name=driver+"_"+n++} while(cfg.motors.some(x=>x.name.toLowerCase()===m.name));
+  cfg.motors.push(fillDefaults(m));
+  choose(busKey(bus),true);
+  active=cfg.motors.length-1;
+  if(filter) filter=bus;
+  renderMotors();change(0);
+  const node=document.querySelector(".motor.open");
+  node.scrollIntoView({block:"nearest"});
+  node.querySelector('[data-key="name"]').select();
+}
+
+let removed=null;
+$("motors").onclick = e => {
+  const button=e.target.closest("[data-action]");
+  if(!button) return;
+  const action=button.dataset.action;
+  if(action==="add") return openAdd();
+  const i=Number(button.closest("article").dataset.i), m=cfg.motors[i];
+  if(action==="toggle") { active=active===i?-1:i; renderMotors(); }
+  if(action==="duplicate") insert(m.driver,m.bus,m);
+  if(action==="remove") {
+    removed={i,m};
+    cfg.motors.splice(i,1);
+    active=active===i?-1:active>i?active-1:active;
+    renderMotors();change(0);
+    toast("已移除 "+m.name+"　");
+    const undo=document.createElement("button");
+    undo.textContent="撤销";
+    undo.onclick=()=>{
+      if(busy || !removed) return;
+      cfg.motors.splice(removed.i,0,removed.m);
+      active=removed.i;filter="";removed=null;
+      $("toast").hidden=true;renderMotors();change(0);
+    };
+    $("toast").append(undo);
+  }
+};
+$("motors").oninput = e => {
+  const node=e.target, key=node.dataset.key;
+  if(!key) return;
+  const article=node.closest("article"), m=cfg.motors[Number(article.dataset.i)];
+  m[key]=node.type==="number" ? (node.value==="" ? null : Number(node.value)) : node.value;
+  if(key==="mode") {
+    delete m.limit;
+    const keys=new Set(["driver","name","bus",...modeFields(m)]);
+    for (const k of Object.keys(m)) if (!keys.has(k)) delete m[k];
+    fillDefaults(m);
+  }
+  if(key==="bus") {
+    choose(busKey(m.bus),true);
+    if(filter) filter=m.bus;
+  }
+  if(key==="name") article.querySelector(".motor-name").textContent=m.name || "未命名";
+  if(key==="id") article.querySelector(".model span").textContent=m.id;
+  if(node.tagName==="SELECT") renderMotors();
+  change();
+};
+function showBus(bus) {
+  filter=bus;
+  active=cfg.motors.findIndex(m=>!filter||m.bus===filter);
+  renderMotors();
+}
+$("buses").onclick=e=>{
+  const bus=e.target.closest("[data-bus]")?.dataset.bus;
+  if(bus) showBus(filter===bus?"":bus);
+};
+$("all").onclick=()=>showBus("");
+
+function checks() {
+  const node=$("checks"), ok=!!report?.ok;
+  const auto=(report?.added||[]).map(k=>manifest.modules[k].label);
+  const details=node.querySelector("details")?.open?"open":"";
+  node.classList.toggle("invalid",!ok);
+  node.innerHTML=`<h3 class="row">${icon(ok?"ok":"info")}${ok?"配置校验通过":"请修正配置"}</h3>
+    <div class="issues">${report.errors.map(s=>`<p>${esc(s)}</p>`).join("")}</div>
+    ${ok?`<div class="hint">${report.enabled.length} 个模块 · ${cfg.motors.length} 台电机 · ${report.groups.length} 组共享帧</div>`:""}
+    ${auto.length?`<details ${details}><summary>自动引入 ${auto.length} 个依赖</summary><p class="hint">${esc(auto.join("、"))}</p></details>`:""}`;
+  addresses(); syncModules(); buttons();
+}
+function verify(delay=140) {
+  clearTimeout(timer);
+  const ticket=++sequence;
+  pending=true;report=null;
+  $("checks").classList.remove("invalid");
+  $("checks").innerHTML="<h3>正在校验…</h3>";
+  addresses();buttons();
+  timer=setTimeout(async()=>{
+    let response;
+    try { response=await api("validate",cfg); }
+    catch(err) { response={ok:false,errors:[err.message],added:[],frames:[]}; }
+    if(ticket!==sequence) return;
+    report=response;pending=false;checks();
+  },delay);
+}
+function change(delay) {
+  dirty=true;message("");$("logButton").hidden=true;
+  showPath();verify(delay);
+}
+function showPath() {
+  const path=$("directory").value.trim().replace(/[/\\]+$/,"");
+  $("dest").textContent=revision?"已加载 project_config.json":path?"将创建 "+path+"\\"+cfg.project_name:"请输入绝对路径";
+}
+function setProject(config,folder,rev="") {
+  cfg=clone(config);revision=rev;dirty=!rev;
+  removed=null;$("toast").hidden=true;
+  $("projectName").value=cfg.project_name;
+  $("directory").value=folder;
+  $("directory").readOnly=$("projectName").readOnly=!!rev;
+  $("mode").textContent=rev?"已加载":"新建工程";
+  $("pathLabel").textContent=rev?"当前工程目录":"导出到父目录";
+  $("scope").textContent=rev?"增量生成只替换 project_config.json 和 3_Generated 下的三个文件。4_Task 保持原样。":
+    "首次导出完整固件工程。后续生成只更新配置和生成文件，保留 4_Task 下的手写代码。";
+  message("");$("logButton").hidden=true;
+  showPath();showBus("");verify(0);
+}
+$("projectName").oninput=e=>{cfg.project_name=e.target.value;change()};
+$("directory").oninput=()=>{showPath();message("");buttons()};
+$("new").onclick=()=>$("newDialog").showModal();
+function start(empty) {
+  $("newDialog").close();
+  const base=clone(manifest.default_config || {schema_version:manifest.schema_version,modules:[],motors:[]});
+  base.project_name="My_DM02";
+  if(empty) {base.modules=[];base.motors=[]}
+  setProject(base,manifest.default_directory);
+}
+$("empty").onclick=()=>start(true);
+$("example").onclick=()=>start(false);
+$("open").onclick=()=>{
+  $("loadError").textContent="";
+  if(revision) $("loadPath").value=$("directory").value;
+  $("loadDialog").showModal();
+  $("loadPath").select();
+};
+$("loadForm").onsubmit=async e=>{
+  e.preventDefault();
+  const form=e.target;
+  form.inert=true;
+  try {
+    const p=await api("load",{directory:$("loadPath").value});
+    $("loadDialog").close();
+    setProject(p.config,p.directory,p.revision);
+    toast("已加载 "+cfg.project_name);
+  } catch(err) { $("loadError").textContent=err.message; }
+  finally {form.inert=false}
+};
+$("generate").onclick=async()=>{
+  if(busy || pending || !report?.ok) return;
+  freeze(true);
+  const update=!!revision;
+  message(update?"正在更新托管文件…":"正在复制工程并生成配置…");
+  try {
+    const data=await api("generate",{config:cfg,directory:$("directory").value,update,revision:revision||null});
+    setProject(data.config,data.directory,data.revision);
+    message(update?"已更新 4 个托管文件，任务层保持原样。":"已生成工程，可直接编译。");
+    $("loadPath").value=data.directory;
+  } catch(err) {message(err.message,true)}
+  finally {freeze(false)}
+};
+$("build").onclick=async()=>{
+  if(busy || dirty || !revision) return;
+  freeze(true);$("logButton").hidden=true;
+  const preset=$("preset").value;
+  message("正在编译 "+preset+"，请稍候…");
+  try {
+    const r=await api("build",{directory:$("directory").value,preset,revision});
+    message(r.ok?"编译通过 · build/"+preset+"\n已生成 ELF、HEX 和 BIN":"编译失败，详情见日志。",!r.ok);
+    $("logTitle").textContent=cfg.project_name+" · "+preset;
+    $("log").textContent=r.log+"\n"+r.artifacts.join("\n");
+    $("logButton").hidden=false;
+    if(!r.ok) $("logButton").click();
+  } catch(err) {message(err.message,true)}
+  finally {freeze(false)}
+};
+$("logButton").onclick=()=>{$("logDialog").showModal();$("log").scrollTop=$("log").scrollHeight};
+for (const b of document.querySelectorAll("[data-close]")) b.onclick=()=>b.closest("dialog").close();
+
+async function init() {
+  manifest=await api("manifest");
+  $("example").disabled=!manifest.default_config;
+  if(!manifest.default_config) $("example").textContent="示例配置缺失或无效";
+  else if(manifest.default_config.motors.length!==3) $("example").textContent="框架默认配置";
+  renderModules();
+  $("newBus").innerHTML=manifest.buses.map(b=>`<option value="${b}">${busKey(b).toUpperCase()}</option>`).join("");
+  $("add").onclick=openAdd;
+  $("drivers").innerHTML=Object.entries(manifest.drivers).map(([k,v])=>
+    `<button data-kind="${k}">${esc(v.label)}<small>${Object.keys(v.modes).length} 种控制模式</small></button>`).join("");
+  $("drivers").onclick=e=>{
+    const driver=e.target.closest("[data-kind]")?.dataset.kind;
+    if(!driver) return;
+    $("addDialog").close();
+    insert(driver,$("newBus").value);
+  };
+  start(false);
+}
+init().catch(err=>message("加载失败 "+err.message,true));
+</script>
+</body>
+</html>

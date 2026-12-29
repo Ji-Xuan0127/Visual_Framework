@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "project_name": "Visual_Framework",
+  "modules": [
+    "can1",
+    "can2",
+    "can3",
+    "uart1",
+    "uart2",
+    "uart3",
+    "uart5",
+    "uart7",
+    "uart10",
+    "usb",
+    "sbus",
+    "bmi088",
+    "w25q64",
+    "pid",
+    "dm_group"
+  ],
+  "motors": [
+    {
+      "name": "dji",
+      "bus": "CAN_BUS_3",
+      "driver": "dji",
+      "model": "DJI_M3508",
+      "id": 1,
+      "mode": "speed",
+      "limit": 500,
+      "kp": 1,
+      "ki": 0,
+      "kd": 0,
+      "integral_limit": 200,
+      "output_limit": 800
+    },
+    {
+      "name": "dm",
+      "bus": "CAN_BUS_2",
+      "driver": "dm",
+      "id": 1,
+      "master_id": 0,
+      "mode": "DM_MODE_MIT",
+      "limit": 0.3,
+      "period_ms": 1,
+      "p_max": 12.5,
+      "v_max": 25,
+      "t_max": 10,
+      "i_max": 10.261194
+    },
+    {
+      "name": "ht",
+      "bus": "CAN_BUS_1",
+      "driver": "ht",
+      "model": "HT_4530",
+      "protocol": "HT_S2",
+      "id": 1,
+      "mode": "HT_VELOCITY",
+      "limit": 0.5,
+      "period_ms": 10
+    }
+  ]
+}

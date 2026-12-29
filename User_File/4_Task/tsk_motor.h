@@ -1,37 +1,75 @@
 #ifndef DM02_TSK_MOTOR_H
 #define DM02_TSK_MOTOR_H
 
+#include "app_options.h"
 #include "drv_can.h"
 #include "dvc_motor_dji.h"
 #include "dvc_motor_dm.h"
+#include "dvc_dm_group_control.h"
 #include "dvc_motor_ht.h"
 
-/* 示例为三路各接一台。这里只管理已登记的电机，新增电机时同步调整反馈路由与分组。 */
-typedef enum { AXIS_DJI, AXIS_DM, AXIS_HT, AXIS_COUNT } motor_axis_t;
+typedef enum { MOTOR_DJI, MOTOR_DM, MOTOR_DM_GROUP, MOTOR_HT } motor_kind_t;
+
+/* 名称、地址和模式由配置器写入只读表。PID 和一拖四的历史数据每台独立。 */
+typedef struct {
+    const char *name;
+    can_bus_t bus;
+    motor_kind_t kind;
+    uint32_t tx_id, rx_id;
+    uint8_t period_ms;
+    float limit;               /* motor_set_target 接受的绝对值上限 */
+    union {
+        dji_config_t dji;
+        dm_config_t dm;
+        ht_config_t ht;
+        uint8_t group_id;      /* 达妙一拖四的电机编号，1~8 */
+    };
+    alg_pid_t *speed_pid;      /* 大疆为 NULL 时发送原始控制刻度 */
+    dm_group_control_t *group_ctrl;
+    dm_group_mode_t group_mode;
+    ht_mode_t ht_mode;
+    float speed_limit, current_limit, torque_limit;
+} motor_config_t;
+
+typedef struct {
+    can_bus_t bus;
+    motor_kind_t kind;
+    uint8_t number;
+    motor_axis_t axes[4];      /* 数组下标为控制槽，AXIS_COUNT 代表空槽 */
+} motor_group_t;
 
 typedef struct {
     dji_feedback_t dji;
     dm_feedback_t dm;
+    dm_group_feedback_t dm_group;
     ht_feedback_t ht;
-    bool ht_fault; /* SDK 的部分回包没有故障字段，不能用这类包清除先前的故障 */
+    bool ht_fault; /* SDK 部分回包没有故障字段，不能据此清除先前故障 */
 } motor_feedback_t;
 
-/* now_ms 统一使用 timestamp_ms()，与 CAN 接收帧的 TIM5 时间戳保持一致。 */
-const motor_feedback_t *motor_feedback(void);
+#if APP_MOTOR_COUNT
+extern const motor_config_t motor_configs[AXIS_COUNT];
+#if APP_GROUP_COUNT
+extern const motor_group_t motor_groups[APP_GROUP_COUNT];
+#endif
+
+/* 只在主循环调用。轴名由配置中的实例名转大写并加 AXIS_ 前缀。
+ * 时间参数统一用 timestamp_ms()，与 CAN 接收帧的 TIM5 时间戳保持一致。 */
+const motor_feedback_t *motor_feedback_at(motor_axis_t axis);
+const motor_feedback_t *motor_feedback(void); /* 兼容原示例，返回各类首台的快照 */
 bool motor_online(motor_axis_t axis, uint32_t now_ms);
 bool motor_armed(motor_axis_t axis);
-
-/* 以下函数只在主循环调用。上电仅接收，查询也须由应用主动发起。 */
 void motor_on_rx(can_bus_t bus, const can_rx_t *rx);
-void motor_tick(uint32_t now_ms);  /* 每毫秒调用，驱动周期控制与超时保护 */
-bool motor_probe(motor_axis_t axis); /* 达妙、高擎请求一次状态，大疆自动上报 */
+void motor_tick(uint32_t now_ms);     /* 每毫秒调度一次，不补发过期帧 */
+bool motor_probe(motor_axis_t axis);  /* 仅传统达妙和高擎支持主动查询 */
 
-/* 先确认机械安全及反馈有效，再显式解锁。达妙还需等使能反馈。
- * 解锁后每 1~10 ms 刷新一次目标，连续 20 ms 未刷新会主动停机并取消解锁。
- * 大疆目标为转子 rpm，达妙为 MIT 前馈力矩 N·m，高擎为输出轴速度 rad/s。
- * 以下接口只演示三种常用模式，其他模式请使用 2_Device/Motor 下的协议接口。 */
+/* 确认反馈有效后再显式解锁。传统达妙还需等待使能反馈。连续 20 ms 未刷新
+ * 目标或 50 ms 未收到有效反馈会主动停机，恢复通信后需重新解锁。
+ * 大疆速度环输入转子 rpm，直通模式输入原始刻度。达妙 MIT 和一拖四电流模式
+ * 输入力矩 N·m。其他模式按位置 rad、速度 rad/s、力矩 N·m 输入，制动传 0。
+ * 位置模式的速度、电流或力矩限制在工程配置中指定。 */
 bool motor_arm(motor_axis_t axis, uint32_t now_ms);
 bool motor_set_target(motor_axis_t axis, float value, uint32_t now_ms);
-void motor_stop(motor_axis_t axis); /* 立刻取消授权，由接下来的周期发送停止帧 */
+void motor_stop(motor_axis_t axis);
+#endif
 
 #endif

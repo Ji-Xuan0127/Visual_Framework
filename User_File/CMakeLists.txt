@@ -1,10 +1,20 @@
-# 自动收集 User_File 下所有 .c 源文件与含 .h 的目录，新增/删除文件时无需手动改此文件。
-file(GLOB_RECURSE USER_SOURCES CONFIGURE_DEPENDS
+# 自动收集自定义源码和头文件目录，生成器只负责清单内的模块。
+file(GLOB_RECURSE USER_SOURCES CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
     "${CMAKE_CURRENT_SOURCE_DIR}/*.c"
 )
 file(GLOB_RECURSE USER_HEADERS CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/*.h"
 )
+
+list(FILTER USER_SOURCES EXCLUDE REGEX "^3_Generated/")
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/3_Generated/app_modules.cmake" AND
+   EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/3_Generated/app_config.h" AND
+   EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/3_Generated/app_generated.c")
+    include(3_Generated/app_modules.cmake)
+    list(APPEND USER_SOURCES "3_Generated/app_generated.c")
+else()
+    message(STATUS "未生成完整模块清单，使用内置三轴示例配置")
+endif()
 
 set(USER_INCLUDE_DIRS "")
 foreach(header IN LISTS USER_HEADERS)
