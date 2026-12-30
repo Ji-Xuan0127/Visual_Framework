@@ -27,7 +27,6 @@ typedef struct {
 
 typedef struct {
     float target_rad, reference_rad_s;
-    bool initialized, fixed;
 } chassis_heading_t;
 
 extern const chassis_config_t chassis_config;
@@ -38,9 +37,8 @@ bool chassis_solve(const chassis_config_t *cfg, chassis_speed_t speed,
                    float wheel_rad_s[CHASSIS_WHEELS]);
 
 /* 航向与陀螺仪采用 HWT 坐标系，正的底盘旋转使 HWT 航向减小。
- * fixed 为真时使用固定航向，否则积分摇杆角速度并叠加前馈。 */
+ * 按给定的绝对航向走最短角差，输出限幅后的底盘角速度。 */
 bool chassis_heading_step(const chassis_config_t *cfg, chassis_heading_t *loop,
-                          bool fixed, float fixed_rad, float feedforward_rad_s,
-                          float yaw_rad, float gyro_z_rad_s, float dt_s, float *w_rad_s);
+                          float target_rad, float yaw_rad, float gyro_z_rad_s, float *w_rad_s);
 
 #endif

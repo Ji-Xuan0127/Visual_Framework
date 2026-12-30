@@ -6,11 +6,11 @@
 
 | 操作 | 适合的硬件 |
 | --- | --- |
-| 新建 → 四轮底盘 | CAN1 的四台 M3508，编号 1～4，UART5 遥控，直接角速度控制 |
+| 新建 → 四轮底盘 | CAN1 的四台 M3508，编号 1～4，UART5 遥控，UART7 航向反馈，右 Y 定角 |
 | 添加四轮预设 | 保留已有电机，在指定 CAN 上新增 1～4 或 5～8 号 M3508，冲突时取消添加 |
 | 勾选四轮全向底盘 | 手动绑定已有电机。每个轮位选不同的速度轴，可分别翻转方向 |
 | 单独勾选 FS-i6X | 只做通道映射，可从 `Task_Status()->controller` 读取，不执行底盘任务 |
-| 勾选 HWT101CT 航向双环 | 增加 UART7 航向反馈。缺少任一类有效帧时将禁止底盘运行 |
+| 右 Y 定角（默认开启） | 需要 HWT101CT 输出航向和角速度。缺少任一类有效帧时禁止底盘运行。取消勾选后只平移 |
 
 `project_config.json` 的 `modules` 加入 `"chassis"` 会自动引入 `remote → sbus → uart5 → serial`。只启用 `"remote"` 也可使用默认映射。下列片段假设已在 `motors` 中定义同名速度轴并打开总线。省略的几何、遥控和控制参数由配置器补齐。修改 JSON 后需要重新生成四个托管文件，不能只运行 CMake。
 
@@ -22,7 +22,7 @@
     "v_max_m_s": 3.42,
     "w_max_rad_s": 3,
     "wheel_max_rad_s": 45,
-    "heading": false,
+    "heading": true,
     "wheels": [
       {"axis": "wheel_1", "direction": 1},
       {"axis": "wheel_2", "direction": 1},
@@ -30,7 +30,8 @@
       {"axis": "wheel_4", "direction": 1}
     ]
   },
-  "remote": {"swa": 7, "swb": 8, "dead_zone": 15, "timeout_ms": 100}
+  "remote": {"swa": 7, "right_y": 3, "right_y_mid": 1016, "right_y_dir": 1,
+             "angle_scale": 247.168263, "dead_zone": 15, "timeout_ms": 100}
 }
 ```
 
@@ -57,23 +58,30 @@
 
 | 功能 | 通道 | 默认处理 |
 | --- | --- | --- |
-| 右 X | CH1 | 中值 1025，正向旋转 |
+| 右 X | CH1 | 无功能，仅保留原始值 |
 | 左 Y | CH2 | 中值 1025，正向平移 |
 | 右 Y | CH3 | 中值 1016，固定航向，约 247.168263 刻度/rad |
 | 左 X | CH4 | 中值 1027，反向平移 |
 | VRA、VRB | CH5、CH6 | 保留原始值 |
-| SWA、SWB | CH7、CH8 | SWA 高于 1024 使能，SWB 达到 1024 选择固定航向 |
+| SWA | CH7 | 高于 1024 使能，低于 1024 关闭 |
+| SWB | CH8 | 无功能，仅保留原始值 |
 | SWC、SWD | CH9、CH10 | 保留原始值 |
 
-单侧量程 730，左杆圆形死区和右 X 杆死区均为 15。可分别设置各杆方向和两个开关的有效档。未开启航向双环时忽略 SWB、右 Y。开启后，HWT101CT TX 接 PE7 / UART7 RX，共地，预先配置为 115200 8N1，建议 100 Hz 同时输出 0x53 与 0x52。用首次有效读数作软件零位，无需写 EEPROM。
+左杆单侧量程 730，圆形死区 15 刻度。右 X 和 SWB 在任何位置都不影响解锁、平移和定角。可单独设置左 X、左 Y、右 Y 的方向和 SWA 的有效档。
 
-角速度档将右 X 杆指令作为前馈，同时积分出目标航向。固定航向档由右 Y 杆指定相对软件零位的目标。保留原车符号约定，正旋转时传感器航向减小。角差按 2π 折返，默认外环 Kp 1.5、内环 Kp 0.8、航向死区 0.017 rad。切换到固定航向时可能主动转向，先确认摇杆和零位。
+HWT101CT TX 接 PE7 / UART7 RX，共地，预先配置为 115200 8N1，建议 100 Hz 同时输出 0x53 与 0x52。静止上电，首次有效航向作为软件零位，关闭 SWA 或重新解锁不会重设零位。底盘偏离零位时，**右 Y 回中或在回中状态下重新使能，底盘会主动转回零位**。
+
+沿用参考工程 `Chassis_Remote_Control()` 的定角分支和 `Chassis_Angle_Loop()` 双环。右 Y 与中值的偏差小于 15 刻度时，目标相对角为 0 rad。其余位置按 `(right_y - right_y_mid) × right_y_dir / angle_scale` 计算。例如默认 CH3 为 1263 时，目标相对角约为 +1 rad。保持杆位不会累加角度。角差按 2π 折返，正旋转时传感器航向减小。默认外环 Kp 1.5、内环 Kp 0.8、航向死区 0.017 rad，旋转上限 3 rad/s。
+
+旧配置可导入。配置器会去掉 `right_x_mid`、`right_x_dir` 和 `swb_dir`，保留已有通道映射及 `heading` 选择。若原先是 `heading: false`，请在接好 HWT101CT 后开启右 Y 定角。关闭定角时，右 Y 也不参与解锁和运动。升级旧工程时需完整导出，增量包不会更新 `2_Device`、`3_Module` 和 `4_Task` 下的代码。
+
+迁移手写任务时，从 `remote_control_t.heading_rad` 读取目标相对角。`turn` 和 `fixed_heading` 已移除。`chassis_heading_step()` 直接接收目标航向、实测航向和 Z 轴角速度，调用方式见 `4_Task/tsk_chassis_action.c`。
 
 ## 台架检查
 
 1. 架空车轮，确认机械限位、硬件急停、电调通信超时及电源保护。默认不自动供电。使用较低的速度和 PID 输出限幅。静止上电，先关 SWA。
 2. 在调试器查看 `Task_Status()->remote.channels`、`controller`、`remote_online`，有航向模块时还要看 `heading_online`、`heading.yaw_rad`、`heading.gyro_z_rad_s`。确认开关、摇杆回中、Y 轴和航向符号。
-3. 确认四路 `motor_online()` 为真。角速度档回中，SWA 从关闭切到使能。检查 `chassis_status()->ready`、`armed`、`running` 以及 `wheel_rad_s`。依次给小幅 X、Y、旋转输入，对照轮序表和 `motor_read_motion()` 的实测值。
+3. 确认四路 `motor_online()` 为真。左杆和右 Y 回中，SWA 从关闭切到使能。检查 `chassis_status()->ready`、`armed`、`running` 和 `wheel_rad_s`。先确认右 X、SWB 动作不改变指令，再依次小幅拨动左 X、左 Y 和右 Y，对照 `controller.heading_rad`、`chassis_status()->heading.target_rad` 和各轮 `motor_read_motion()` 实测值。
 4. 逐项验证关闭 SWA、SBUS 丢帧/失控/超时（默认 100 ms）、航向任一路超时（50 ms）、单轮反馈中断（50 ms）、控制间隔超时（20 ms）和 CAN 发送失败。底盘撤销授权，通过原电机任务尝试停机，通信恢复不会自动重启。总线断线时无法保证停止帧送达。Bus-Off 要先排故再复位。
 
 主机模拟和交叉编译不能验证真实制动距离、硬件接线、时序、供电和机械安全。

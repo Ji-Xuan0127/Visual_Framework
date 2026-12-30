@@ -58,33 +58,28 @@ bool chassis_solve(const chassis_config_t *cfg, chassis_speed_t speed,
 }
 
 bool chassis_heading_step(const chassis_config_t *cfg, chassis_heading_t *loop,
-                          bool fixed, float fixed_rad, float feedforward_rad_s,
-                          float yaw_rad, float gyro_z_rad_s, float dt_s, float *w_rad_s)
+                          float target_rad, float yaw_rad, float gyro_z_rad_s, float *w_rad_s)
 {
     if (!w_rad_s) {
         return false;
     }
     *w_rad_s = 0;
     if (!loop || !cfg || !isfinite(yaw_rad) || !isfinite(gyro_z_rad_s) ||
-        !isfinite(fixed_rad) || !isfinite(feedforward_rad_s) || !isfinite(dt_s) || dt_s < 0 ||
+        !isfinite(target_rad) ||
         !isfinite(cfg->angle_kp) || cfg->angle_kp < 0 || !isfinite(cfg->gyro_kp) || cfg->gyro_kp < 0 ||
         !isfinite(cfg->angle_dead_rad) || cfg->angle_dead_rad < 0 ||
         !isfinite(cfg->w_max_rad_s) || cfg->w_max_rad_s <= 0) {
         return false;
     }
-    if (!loop->initialized || loop->fixed != fixed) {
-        *loop = (chassis_heading_t){.initialized = true, .fixed = fixed, .target_rad = yaw_rad};
-    }
     float max = cfg->w_max_rad_s;
-    float ff = fixed ? 0.0f : limit(feedforward_rad_s, max);
-    loop->target_rad = remainderf(fixed ? fixed_rad : loop->target_rad - ff * dt_s, TAU);
+    loop->target_rad = remainderf(target_rad, TAU);
     float error = remainderf(yaw_rad - loop->target_rad, TAU);
     if (!isfinite(error)) {
         return false;
     }
     /* 原双环 Ki、Kd 均为零。沿用外环死区扣除、内外环限幅和负向 Z 轴。 */
     error -= limit(error, cfg->angle_dead_rad);
-    loop->reference_rad_s = limit(ff + limit(cfg->angle_kp * error, max), max);
+    loop->reference_rad_s = limit(cfg->angle_kp * error, max);
     float correction = limit(cfg->gyro_kp * (loop->reference_rad_s + gyro_z_rad_s), max);
     *w_rad_s = limit(loop->reference_rad_s + correction, max);
     return true;

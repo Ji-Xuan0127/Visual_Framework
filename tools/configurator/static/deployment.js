@@ -12,7 +12,7 @@ function setupField(key,k) {
     <input type="checkbox" ${attr} ${value?"checked":""}>${esc(f.label)}</label>`;
   let control;
   if (f.type==="channel" || f.type==="direction") {
-    const sw=k==="swa_dir" || k==="swb_dir";
+    const sw=k==="swa_dir";
     const options=f.type==="channel" ? Array.from({length:16},(_,i)=>[i+1,"CH"+(i+1)]) :
       [[1,sw?"高档":"+1 正向"],[-1,sw?"低档":"−1 反向"]];
     control=`<select ${attr}>${options.map(([n,t])=>
@@ -37,7 +37,8 @@ function wheelSummary() {
   const max=Math.min(c.wheel_max_rad_s,...limits), edge=max*c.wheel_radius_mm;
   const spin=Math.min(c.w_max_rad_s,edge/c.wheel_distance_mm);
   const linear=Math.min(c.v_max_m_s,edge*Math.SQRT2/1000);
-  box.textContent=`纯 X / Y 平移 ≤ ${linear.toFixed(3)} m/s　原地旋转 ≤ ${spin.toFixed(3)} rad/s。混合指令四轮等比限幅。`;
+  box.textContent=`纯 X / Y 平移 ≤ ${linear.toFixed(3)} m/s。`+(c.heading?
+    `原地旋转 ≤ ${spin.toFixed(3)} rad/s。混合指令四轮等比限幅。`:"当前仅平移。");
   if (max<c.wheel_max_rad_s)
     box.textContent+=" 电机限幅更低，最小为 "+max.toFixed(3)+" rad/s。";
 }
@@ -88,9 +89,10 @@ function renderDeployment() {
         <p class="hint">正旋转时四轮同号。方向按实际安装选择，减速比在电机卡片内设置。</p>
       </div>
       <div class="advanced">${fields(["heading"])}
-       ${c.heading?`<p class="hint">SWB 切换角速度 / 固定航向。解锁时请用角速度档，航向或角速度失联会停机。</p>
+       ${c.heading?`<p class="hint">右 Y 指定目标航向，回中转回上电零位。解锁前左杆和右 Y 都要回中。航向或角速度失联会停机。</p>
         <div class="fields">${fields(["angle_kp","gyro_kp","angle_dead_rad"])}</div>`:
-        '<p class="hint">当前使用右 X 杆直接控制角速度，无需航向传感器。SWB 与右 Y 杆不参与底盘控制。</p>'}
+        '<p class="hint">仅左杆控制平移，右 Y 不参与控制或解锁。需要定角时请接入 HWT101CT 并勾选上方选项。</p>'}
+       <p class="hint">右 X 和 SWB 无功能。旧版工程请重新导出完整工程，增量包不更新底盘任务。</p>
       </div>`;
     $("applyMeasure").onclick=()=>{
       const kind=$("measureKind").value;
@@ -110,19 +112,19 @@ function renderDeployment() {
   if (r) {
     const fields=keys=>keys.map(k=>setupField("remote",k)).join("");
     remote.innerHTML=`<details ${opened || !c?"open":""}><summary>FS-i6X · UART5 / SBUS · 通道与校准</summary>
-      <p class="hint">摇杆功能 / 中值 / 方向。左杆使用圆形死区，右 X 杆控制旋转。</p>
-      ${["left_x","left_y","right_x","right_y"].map(k=>`<div class="setup-row">${fields([k,k+"_mid",k+"_dir"])}</div>`).join("")}
+      <p class="hint">左杆控制平移，使用圆形死区。右 Y 在死区内输出 0 rad，超出后按偏移量换算目标角度。</p>
+      ${["left_x","left_y","right_y"].map(k=>`<div class="setup-row">${fields([k,k+"_mid",k+"_dir"])}</div>`).join("")}
       <div class="advanced">
-       <div class="fields">${fields(["swa","swa_dir","switch_mid","swb","swb_dir","angle_scale"])}</div>
-       <div class="fields">${fields(["stick_range","dead_zone","timeout_ms"])}</div>
-       <p class="hint">其余四个通道供任务读取，不控制执行器。</p>
-       <div class="fields">${fields(["vra","vrb","swc","swd"])}</div>
+       <div class="fields">${fields(["stick_range","angle_scale","dead_zone","timeout_ms"])}</div>
+       <div class="fields">${fields(["swa","swa_dir","switch_mid"])}</div>
+       <p class="hint">以下通道仅保留原始读数，不参与解锁或底盘控制。</p>
+       <div class="fields">${fields(["right_x","swb","vra","vrb","swc","swd"])}</div>
       </div></details>`;
   } else remote.replaceChildren();
 }
 
 // 不改已有电机或静默挪动总线。先校验完整候选配置，冲突时保留当前工程。
-function addWheelGroup(base,bus,first,heading) {
+function addWheelGroup(base,bus,first,heading=manifest.deployment.chassis.heading.default) {
   const next=clone(base);
   next.modules=[...new Set([...next.modules,busKey(bus),"chassis"])];
   next.remote??=setupDefaults("remote");
@@ -141,12 +143,12 @@ function wireDeployment() {
   $("newChassis").onclick=()=>{
     $("newDialog").close();
     const base={schema_version:manifest.schema_version,project_name:"RC_Chassis",modules:[],motors:[]};
-    setProject(addWheelGroup(base,manifest.buses[0],1,false),manifest.default_directory);
+    setProject(addWheelGroup(base,manifest.buses[0],1),manifest.default_directory);
   };
   $("quickAdd").onclick=()=>{
     $("driveBus").value=filter || manifest.buses[0];
     $("driveGroup").value="1";
-    $("driveHeading").checked=!!cfg.chassis?.heading;
+    $("driveHeading").checked=cfg.chassis?.heading ?? manifest.deployment.chassis.heading.default;
     $("driveError").textContent="";
     $("driveDialog").showModal();
   };

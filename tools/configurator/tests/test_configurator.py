@@ -47,6 +47,8 @@ MULTI = dict(schema_version=2, project_name="Chassis", modules=["can1", "can2", 
 
 
 CHASSIS = gen.read_config(gen.HERE / "examples/RC_Chassis.json")
+LEGACY_REMOTE = dict(CHASSIS, remote=dict(CHASSIS["remote"], right_x_mid=1025,
+                                          right_x_dir=-1, swb_dir=-1))
 
 
 def direct_drive():
@@ -60,7 +62,6 @@ def direct_drive():
 def mixed_drive():
     cfg = copy.deepcopy(CHASSIS)
     cfg["project_name"] = "Mixed"
-    cfg["chassis"]["heading"] = False
     cfg["modules"].extend(["can2", "can3"])
     cfg["motors"] = [
         motor("wheel_1", "dji", 1, 1, limit=2, kp=100),
@@ -75,6 +76,7 @@ def invalid_deployments():
     for key, changes in (
         ("remote", dict(swa=1)), ("remote", dict(swa=17)), ("remote", dict(left_x=0)),
         ("remote", dict(swb_dir=False)), ("remote", dict(right_x_mid=2048)),
+        ("remote", dict(right_y_dir=0)), ("remote", dict(right_y_mid=2048)),
         ("remote", dict(dead_zone=730)), ("remote", dict(timeout_ms=101)),
         ("remote", dict(angle_scale=None)), ("remote", dict(swa_dir=0)),
         ("chassis", dict(wheel_distance_mm=-1)), ("chassis", dict(wheel_radius_mm=0)),
@@ -148,6 +150,19 @@ class Rules(unittest.TestCase):
                 self.assertFalse(validate(item)["ok"])
                 with self.assertRaises(gen.ConfigError):
                     gen.render(item)
+
+    def test_fixed_heading_defaults_and_legacy_remote(self):
+        preset = dict(CHASSIS, chassis={"wheels": CHASSIS["chassis"]["wheels"]})
+        report = validate(preset)
+        self.assertTrue(report["config"]["chassis"]["heading"])
+        self.assertIn("hwt101ct", report["enabled"])
+        self.assertEqual(report["config"], CHASSIS)
+        self.assertEqual(validate(LEGACY_REMOTE)["config"], CHASSIS)
+        self.assertEqual(gen.render(LEGACY_REMOTE), gen.render(CHASSIS))
+        code = gen.render(preset)[gen.GENERATED / "app_generated.c"]
+        self.assertIn(b"REMOTE_FIXED_Y", code)
+        for field in (b"right_x_mid", b"right_x_dir", b"swb_dir"):
+            self.assertNotIn(field, code)
 
     def test_conflicts(self):
         a = motor("a", "dji", 1, 1)
@@ -258,6 +273,14 @@ class Export(unittest.TestCase):
         before = hashes(target)
         with self.assertRaisesRegex(gen.ConfigError, "旧版"):
             gen.generate(MINIMAL, target, update=True, revision=gen.load_project(target)["revision"])
+        self.assertEqual(before, hashes(target))
+
+    def test_legacy_remote_base(self):
+        target = self.create(CHASSIS)
+        (target / "User_File/2_Device/Remote/dvc_remote.h").write_text("/* SWB */", encoding="utf-8")
+        before = hashes(target)
+        with self.assertRaisesRegex(gen.ConfigError, "右 Y 定角"):
+            gen.generate(CHASSIS, target, update=True, revision=gen.load_project(target)["revision"])
         self.assertEqual(before, hashes(target))
 
     def test_bad_export_does_not_write(self):
@@ -373,7 +396,9 @@ class Export(unittest.TestCase):
 
     @unittest.skipUnless(HOST, "加 --host 模拟底盘主循环")
     def test_host_chassis(self):
-        for cfg in (CHASSIS, dict(direct_drive(), project_name="Direct"), mixed_drive()):
+        for cfg in (CHASSIS, dict(direct_drive(), project_name="Translation"),
+                    dict(direct_drive(), project_name="Monitor", modules=["can1", "chassis", "hwt101ct"]),
+                    mixed_drive()):
             mixed = cfg["project_name"] == "Mixed"
             project = self.create(cfg)
             user = project / "User_File"

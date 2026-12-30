@@ -366,7 +366,8 @@ pre {font:13px/1.55 var(--mono);background:#11262e;color:#d4eee9;padding:16px;bo
  <label class="field"><span>轮组总线</span><select id="driveBus"></select></label>
  <label class="field"><span>电调编号（依次绑定轮 1～4）</span>
   <select id="driveGroup"><option value="1">1–4 · TX 0x200</option><option value="5">5–8 · TX 0x1FF</option></select></label>
- <label class="check"><input type="checkbox" id="driveHeading">启用 HWT101CT 航向双环 · UART7</label>
+ <label class="check"><input type="checkbox" id="driveHeading">右 Y 定角 · HWT101CT 航向双环 · UART7</label>
+ <p class="hint">定角需接入航向传感器。取消勾选后仅左杆控制平移。右 X 和 SWB 无功能。</p>
  <p id="driveError" class="hint" role="alert"></p>
  <div class="actions"><button data-close>取消</button><button class="primary" id="createWheels">添加并绑定</button></div>
 </dialog>

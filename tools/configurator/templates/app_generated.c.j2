@@ -4,6 +4,9 @@
 #include "tsk_motor.h"
 {% if 'remote' in enabled %}
 #include "dvc_remote.h"
+#ifndef REMOTE_FIXED_Y
+#error "Export a full project for right-Y heading control"
+#endif
 {% endif %}
 {% if 'chassis' in enabled %}
 #include "chassis.h"

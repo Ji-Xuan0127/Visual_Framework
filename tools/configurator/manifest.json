@@ -178,31 +178,33 @@
   "buses": ["CAN_BUS_1", "CAN_BUS_2", "CAN_BUS_3"],
   "deployment": {
     "remote": {
-      "right_x": {"label":"右 X · 旋转", "type":"channel", "default":1},
+      "right_x": {"label":"右 X · 未分配", "type":"channel", "default":1},
       "left_y":  {"label":"左 Y · 平移", "type":"channel", "default":2},
-      "right_y": {"label":"右 Y · 航向", "type":"channel", "default":3},
+      "right_y": {"label":"右 Y · 定角", "type":"channel", "default":3},
       "left_x":  {"label":"左 X · 平移", "type":"channel", "default":4},
       "vra": {"label":"VRA", "type":"channel", "default":5},
       "vrb": {"label":"VRB", "type":"channel", "default":6},
       "swa": {"label":"SWA · 使能", "type":"channel", "default":7},
-      "swb": {"label":"SWB · 定向", "type":"channel", "default":8},
+      "swb": {"label":"SWB · 未分配", "type":"channel", "default":8},
       "swc": {"label":"SWC", "type":"channel", "default":9},
       "swd": {"label":"SWD", "type":"channel", "default":10},
       "left_x_mid":  {"label":"左 X 中值", "type":"integer", "default":1027, "min":1, "max":2046},
       "left_y_mid":  {"label":"左 Y 中值", "type":"integer", "default":1025, "min":1, "max":2046},
-      "right_x_mid": {"label":"右 X 中值", "type":"integer", "default":1025, "min":1, "max":2046},
       "right_y_mid": {"label":"右 Y 中值", "type":"integer", "default":1016, "min":1, "max":2046},
       "left_x_dir":  {"label":"左 X 方向", "type":"direction", "default":-1},
       "left_y_dir":  {"label":"左 Y 方向", "type":"direction", "default":1},
-      "right_x_dir": {"label":"右 X 方向", "type":"direction", "default":1},
       "right_y_dir": {"label":"右 Y 方向", "type":"direction", "default":1},
       "swa_dir": {"label":"SWA 使能档", "type":"direction", "default":1},
-      "swb_dir": {"label":"SWB 定向档", "type":"direction", "default":1},
-      "stick_range": {"label":"摇杆单侧量程", "type":"integer", "default":730, "min":1, "max":2047},
+      "stick_range": {"label":"左杆单侧量程", "type":"integer", "default":730, "min":1, "max":2047},
       "dead_zone": {"label":"死区 · 刻度", "type":"integer", "default":15, "min":1, "max":1023},
-      "switch_mid": {"label":"开关阈值", "type":"integer", "default":1024, "min":1, "max":2046},
+      "switch_mid": {"label":"SWA 阈值", "type":"integer", "default":1024, "min":1, "max":2046},
       "timeout_ms": {"label":"遥控超时 · ms", "type":"integer", "default":100, "min":10, "max":100},
-      "angle_scale": {"label":"定向 · 刻度/rad", "type":"number", "default":247.168263, "min":1, "max":10000}
+      "angle_scale": {"label":"右 Y · 刻度/rad", "type":"number", "default":247.168263, "min":1, "max":10000}
+    },
+    "legacy_remote": {
+      "right_x_mid": {"label":"旧版右 X 中值", "type":"integer", "min":1, "max":2046},
+      "right_x_dir": {"label":"旧版右 X 方向", "type":"direction"},
+      "swb_dir": {"label":"旧版 SWB 方向", "type":"direction"}
     },
     "chassis": {
       "wheel_distance_mm": {"label":"轮心到中心 · mm", "type":"number", "default":353.88, "min":1, "max":10000},
@@ -210,7 +212,7 @@
       "wheel_max_rad_s": {"label":"轮速上限 · rad/s", "type":"number", "default":45, "min":0.001, "max":10000},
       "v_max_m_s": {"label":"平移上限 · m/s", "type":"number", "default":3.42, "min":0.001, "max":100},
       "w_max_rad_s": {"label":"旋转上限 · rad/s", "type":"number", "default":3, "min":0.001, "max":100},
-      "heading": {"label":"HWT101CT 航向双环 · UART7", "type":"boolean", "default":false},
+      "heading": {"label":"右 Y 定角 · HWT101CT 航向双环 · UART7", "type":"boolean", "default":true},
       "angle_kp": {"label":"航向外环 Kp", "type":"number", "default":1.5, "min":0, "max":100},
       "gyro_kp": {"label":"角速度内环 Kp", "type":"number", "default":0.8, "min":0, "max":100},
       "angle_dead_rad": {"label":"航向死区 · rad", "type":"number", "default":0.017, "min":0, "max":3.14}

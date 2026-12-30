@@ -81,17 +81,23 @@ static void pack_sbus(uint8_t frame[25], const uint16_t channels[16], uint8_t fl
     frame[23] = flags;
 }
 
-static void remote_frame(bool enabled, int dy, uint8_t flags)
+static void sticks(bool enabled, int dy, uint16_t right_x, int right_dy, uint16_t swb, uint8_t flags)
 {
-    uint16_t channels[16] = {1025, 1025 + dy, 1016, 1027, 250, 300,
-                             enabled ? 1807 : 240, 240, 1024, 1807};
+    uint16_t channels[16] = {right_x, 1025 + dy, 1016 + right_dy, 1027, 250, 300,
+                             enabled ? 1807 : 240, swb, 1024, 1807};
     assert(length[SERIAL_UART5] <= 25);
     pack_sbus(input[SERIAL_UART5] + length[SERIAL_UART5], channels, flags);
     length[SERIAL_UART5] += 25;
 }
 
+static void remote_frame(bool enabled, int dy, uint8_t flags)
+{
+    sticks(enabled, dy, 1025, 0, 240, flags);
+}
+
 #if APP_USE_HWT101CT
 static unsigned imu_mask = 3;
+static int16_t yaw_raw = 1234;
 
 static void wit_frame(uint8_t type, int16_t data)
 {
@@ -124,15 +130,20 @@ static void test_heading(void)
 
     chassis_heading_t loop = {0};
     float w;
-    assert(chassis_heading_step(&chassis_config,&loop,false,0,1,0,0,0.001f,&w));
-    NEAR(loop.target_rad, -0.001f);
-    NEAR(w, 1.8f);
-    assert(chassis_heading_step(&chassis_config,&loop,true,PI-0.04f,0,-PI+0.04f,0,0.001f,&w));
+    assert(chassis_heading_step(&chassis_config,&loop,PI-0.04f,-PI+0.04f,0,&w));
     NEAR(w, (0.08f - 0.017f) * 1.5f * 1.8f);
-    assert(chassis_heading_step(&chassis_config,&loop,false,0,0,2,0,0.001f,&w));
-    NEAR(loop.target_rad, 2.0f);
+    assert(chassis_heading_step(&chassis_config,&loop,PI+0.04f,PI-0.04f,0,&w));
+    NEAR(loop.target_rad, -PI+0.04f);
+    NEAR(w, -(0.08f - 0.017f) * 1.5f * 1.8f);
+    assert(chassis_heading_step(&chassis_config,&loop,2,2.01f,0,&w));
     NEAR(w, 0.0f);
-    assert(!chassis_heading_step(&chassis_config,&loop,false,0,1,NAN,0,0.001f,&w));
+    assert(chassis_heading_step(&chassis_config,&loop,2,2,-0.5f,&w));
+    NEAR(w, -0.4f);
+    assert(chassis_heading_step(&chassis_config,&loop,2,0,0,&w));
+    NEAR(w, -chassis_config.w_max_rad_s);
+    assert(!chassis_heading_step(&chassis_config,&loop,NAN,0,0,&w));
+    NEAR(w, 0.0f);
+    assert(!chassis_heading_step(&chassis_config,&loop,0,NAN,0,&w));
     NEAR(w, 0.0f);
 }
 #endif
@@ -143,7 +154,7 @@ static void poll_ms(unsigned elapsed)
     ticks += elapsed;
     pending = feedback_mask;
 #if APP_USE_HWT101CT
-    if (imu_mask & 1) wit_frame(0x53, 1234);
+    if (imu_mask & 1) wit_frame(0x53, yaw_raw);
     if (imu_mask & 2) wit_frame(0x52, 0);
 #endif
     Task_BackgroundPoll(ticks);
@@ -156,6 +167,69 @@ static void check_stop(void)
         assert(!motor_armed(i));
         NEAR(chassis_status()->wheel_rad_s[i], 0.0f);
     }
+}
+
+static void test_right_stick(void)
+{
+    /* 右 X 打满、SWB 任意档都不应阻止解锁。右 Y 只在定角时要求回中。 */
+    sticks(false, 0, 0, 0, 2047, 0);
+    poll_ms(1);
+    assert(chassis_status()->ready);
+    sticks(true, 0, 2047, 15, 0, 0);
+    poll_ms(1);
+    if (chassis_config.heading) {
+        check_stop();
+        sticks(true, 0, 0, 0, 2047, 0);
+        poll_ms(1);
+        check_stop(); /* 使能时未回中，必须重新切 SWA */
+        sticks(false, 0, 2047, 0, 0, 0);
+        poll_ms(1);
+    } else {
+        assert(chassis_status()->running);
+        NEAR(chassis_status()->command.w_rad_s, 0.0f);
+    }
+    sticks(true, 0, 0, -14, 2047, 0);
+    poll_ms(1);
+    const chassis_status_t *s = chassis_status();
+    assert(s->running && Task_Status()->controller.neutral);
+    NEAR(s->command.w_rad_s, 0.0f);
+    const float delta = 124.0f / 247.168263f;
+    const float w = chassis_config.heading ? -(delta - 0.017f) * 1.5f * 1.8f : 0.0f;
+    /* 同一角度反复输入不累积，跨过 SWB 阈值也不改变目标或轮速。 */
+    for (int i=0; i<20; ++i) {
+        sticks(true, 0, i%2 ? 0 : 2047, 124, (i%3)*1023+1, 0);
+        poll_ms(1);
+        assert(s->running && !Task_Status()->controller.neutral);
+        NEAR(s->command.w_rad_s, w);
+        for (unsigned j=0; j<4; ++j) {
+            NEAR(s->wheel_rad_s[j], w * 353.88f / 76.0f * chassis_config.wheels[j].direction);
+        }
+    }
+#if APP_USE_HWT101CT
+    if (chassis_config.heading) {
+        float zero = 1234 * PI / 32768.0f;
+        NEAR(Task_Status()->heading_zero_rad, zero);
+        NEAR(s->heading.target_rad, zero + delta);
+        yaw_raw += 5233; /* 车身转到目标附近，保持摇杆不动，角速度应归零 */
+        poll_ms(1);
+        NEAR(s->command.w_rad_s, 0.0f);
+        remote_frame(true, 0, 0);
+        poll_ms(1);
+        NEAR(s->heading.target_rad, zero);
+        assert(s->command.w_rad_s > 0); /* 回中要求转回零位 */
+        yaw_raw = 1234;
+    }
+#endif
+    sticks(true, 0, 2047, -124, 0, 0);
+    poll_ms(1);
+    NEAR(s->command.w_rad_s, -w);
+    sticks(true, 365, 0, -124, 2047, 0);
+    poll_ms(1);
+    NEAR(s->command.vy_m_s, 0.5f * chassis_config.v_max_m_s);
+    NEAR(s->command.w_rad_s, -w);
+    remote_frame(false, 0, 0);
+    poll_ms(1);
+    check_stop();
 }
 
 static void run(void)
@@ -193,18 +267,23 @@ static void test_remote(void)
     assert(remote_read(&remote_config, &s, now, &rc));
     assert(rc.right_x == 1755 && rc.left_y == 1037 && rc.right_y == 1263 && rc.left_x == 1015);
     assert(rc.vra == 255 && rc.vrb == 266 && rc.swc == 1050 && rc.swd == 250);
-    assert(rc.enabled && rc.fixed_heading && !rc.neutral);
+    assert(rc.enabled && rc.swb == 1807 && !rc.neutral);
     NEAR(rc.x, 12.0f/730);
     NEAR(rc.y, 12.0f/730);
-    NEAR(rc.turn, 1);
     NEAR(rc.heading_rad, 247.0f/247.168263f);
     remote_config_t custom = remote_config;
     custom.swa = 16;
     custom.swa_dir = -1;
     custom.left_x_dir = 1;
+    custom.right_y = 15;
+    custom.right_y_mid = 105;
+    custom.right_y_dir = -1;
+    custom.angle_scale = 200;
     custom.timeout_ms = 25;
     assert(remote_read(&custom, &s, now+24, &rc) && rc.enabled && rc.x < 0);
+    NEAR(rc.heading_rad, 0.5f);
     assert(!remote_read(&custom, &s, now+25, &rc) && !rc.enabled && rc.x == 0);
+    NEAR(rc.heading_rad, 0.0f);
     custom.swa = 0;
     assert(!remote_read(&custom, &s, now, &rc));
 }
@@ -256,6 +335,7 @@ int main(void)
     poll_ms(1);
     check_stop();
     assert(sent == 0);
+    test_right_stick();
     run();
     for (unsigned flag = 4; flag <= 8; flag *= 2) {
         remote_frame(true, 0, flag);
@@ -298,19 +378,28 @@ int main(void)
     check_stop();
     run();
 #if APP_USE_HWT101CT
-    imu_mask = 1; /* 一直有航向帧，但陀螺仪没有刷新 */
-    for (unsigned i=0; i<50; ++i) poll_ms(1);
-    check_stop();
-    assert(!Task_Status()->heading_online);
-    imu_mask = 3;
-    remote_frame(true, 0, 0);
-    poll_ms(1);
-    check_stop();
-    run();
+    /* 定角依赖两类帧。单独读取 HWT 时，传感器离线不影响仅平移的底盘。 */
+    for (unsigned mask=1; mask<=2; ++mask) {
+        sticks(true, 0, 0, 124, 2047, 0);
+        poll_ms(1);
+        imu_mask = mask;
+        for (unsigned i=1; i<50; ++i) poll_ms(1);
+        assert(chassis_status()->running && Task_Status()->heading_online);
+        poll_ms(1);
+        assert(!Task_Status()->heading_online);
+        if (chassis_config.heading) check_stop();
+        else assert(chassis_status()->running);
+        imu_mask = 3;
+        remote_frame(true, 0, 0);
+        poll_ms(1);
+        assert(Task_Status()->heading_online);
+        if (chassis_config.heading) check_stop();
+        run();
+    }
 #endif
     remote_frame(false, 0, 0);
     poll_ms(1);
     check_stop();
-    puts("chassis: geometry, SBUS, CAN, watchdogs and re-arm OK");
+    puts("chassis: geometry, SBUS, right-Y heading, reserved channels, CAN, watchdogs and re-arm OK");
     return 0;
 }

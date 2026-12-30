@@ -4,12 +4,12 @@ import json
 import subprocess
 from pathlib import Path
 
-from test_configurator import (CHASSIS, DRIVERS, MINIMAL, MULTI, direct_drive, gen,
+from test_configurator import (CHASSIS, DRIVERS, LEGACY_REMOTE, MINIMAL, MULTI, direct_drive, gen,
                                invalid_deployments, mixed_drive, motor, validate)
 from validation import MANIFEST
 
 cases = [gen.read_config(gen.ROOT / gen.CONFIG), MINIMAL, MULTI, CHASSIS, direct_drive(), mixed_drive(),
-         *invalid_deployments(),
+         LEGACY_REMOTE, *invalid_deployments(),
          dict(CHASSIS, chassis={"wheels": CHASSIS["chassis"]["wheels"]}, remote={"swa": 16}),
          dict(MINIMAL, schema_version=1, modules=["can1"], motors=[
              motor("old", "dji", 1, 1, limit=500, kp=2, ki=1.1, kd=0.2),

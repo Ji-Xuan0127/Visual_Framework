@@ -163,11 +163,16 @@ def _reserve(used, m, addr):
 
 def _deployment(key, raw, motors):
     spec = MANIFEST["deployment"][key]
-    if not isinstance(raw, dict) or set(raw) - set(spec) - ({"wheels"} if key == "chassis" else set()):
+    # 旧版右 X 和 SWB 的校准项可导入，校验后不再写入新配置。
+    legacy = MANIFEST["deployment"]["legacy_remote"] if key == "remote" else {}
+    fields = spec | legacy
+    if not isinstance(raw, dict) or set(raw) - set(fields) - ({"wheels"} if key == "chassis" else set()):
         raise ValueError("请检查配置字段")
     values = {}
-    for name, field in spec.items():
-        value = raw.get(name, field["default"])
+    for name, field in fields.items():
+        if name in legacy and name not in raw:
+            continue
+        value = raw[name] if name in raw else field["default"]
         kind = field["type"]
         if kind == "channel":
             if type(value) is not int or not 1 <= value <= 16:
@@ -180,7 +185,8 @@ def _deployment(key, raw, motors):
                 raise ValueError(field["label"] + " 须为布尔值")
         else:
             value = _number(value, field, name)
-        values[name] = value
+        if name in spec:
+            values[name] = value
 
     if key == "remote":
         channels = [values[k] for k, f in spec.items() if f["type"] == "channel"]

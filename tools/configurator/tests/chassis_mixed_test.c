@@ -7,7 +7,8 @@
 #include <stdio.h>
 #include <string.h>
 
-static task_status_t status = {.can_ready=true, .serial_ready=true, .remote_online=true};
+static task_status_t status = {.can_ready=true, .serial_ready=true, .remote_online=true,
+                               .heading_online=true};
 static can_frame_t sent[4];
 static bool reject_dm;
 
@@ -44,7 +45,7 @@ static void tick(uint32_t now, bool enable)
 {
     status.controller.enabled = enable;
     status.controller.released = !enable;
-    status.controller.neutral = !status.controller.turn;
+    status.controller.neutral = status.controller.heading_rad == 0.0f;
     chassis_tick(now);
     motor_tick(now);
     chassis_check_motors();
@@ -75,13 +76,13 @@ int main(void)
     feedback(AXIS_WHEEL_2, 6, 0x12);
     tick(6, true);
     assert(chassis_status()->running);
-    status.controller.turn = 0.25f;
+    status.controller.heading_rad = -1.0f;
     tick(7, true);
     for (unsigned i=0; i<4; ++i) assert(fabsf(chassis_status()->wheel_rad_s[i]-2.0f)<1e-5f);
     assert(sent[0].id == 0x200 && sent[0].data[0] == 0 && sent[0].data[1] == 200);
     float velocity;
     memcpy(&velocity, sent[1].data, sizeof velocity);
-    assert(sent[1].len == 4 && velocity == 2.0f);
+    assert(sent[1].len == 4 && fabsf(velocity-2.0f) < 1e-5f);
     assert(sent[2].id == 0x3fe && (sent[2].data[0] || sent[2].data[1]));
     assert(sent[3].data[0] == 0x1c && (sent[3].data[2] | sent[3].data[3]<<8) == 1273);
 
@@ -89,7 +90,7 @@ int main(void)
     tick(8, true);
     stopped();
     reject_dm = false;
-    status.controller.turn = 0;
+    status.controller.heading_rad = 0;
     tick(9, true);
     tick(10, true);
     tick(11, true);
@@ -101,6 +102,13 @@ int main(void)
     for (unsigned i=14; i<=33; ++i) tick(i, true);
     stopped();
     assert(sent[1].data[7] == 0xfd); /* 使能确认超时，发送失能 */
+    for (unsigned i=34; i<=36; ++i) tick(i, false); /* 等待三帧停机指令发完 */
+    tick(37, true);
+    assert(chassis_status()->armed && !chassis_status()->running);
+    status.controller.heading_rad = 0.5f;
+    feedback(AXIS_WHEEL_2, 38, 0x12);
+    tick(38, true);
+    stopped(); /* 等待达妙确认时右 Y 离开中位，整车撤销使能 */
     puts("mixed chassis: four rad/s drivers, DM enable, partial arm and TX failure OK");
     return 0;
 }

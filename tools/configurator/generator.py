@@ -140,6 +140,10 @@ def _check_modules(project, enabled):
     missing = [p for p in files if not (project / "User_File" / p).is_file()]
     if missing:
         raise ConfigError("选中模块缺少文件 " + "、".join(missing))
+    if "remote" in enabled:
+        header = project / "User_File/2_Device/Remote/dvc_remote.h"
+        if "#define REMOTE_FIXED_Y 1" not in header.read_text(encoding="utf-8-sig").splitlines():
+            raise ConfigError("旧版遥控任务不支持右 Y 定角。请另存为新工程并迁移手写任务")
 
 
 def _revision(project):

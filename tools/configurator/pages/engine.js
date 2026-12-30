@@ -98,9 +98,12 @@ function createPages(manifest) {
 
   function deployment(key,raw,motors) {
     const spec=manifest.deployment[key], values={};
-    if (!obj(raw) || Object.keys(raw).some(k=>!own(spec,k) && !(key==="chassis" && k==="wheels")))
+    const legacy=key==="remote"?manifest.deployment.legacy_remote:{};
+    const fields={...spec,...legacy};
+    if (!obj(raw) || Object.keys(raw).some(k=>!own(fields,k) && !(key==="chassis" && k==="wheels")))
       fail("请检查配置字段");
-    for (const [k,f] of Object.entries(spec)) {
+    for (const [k,f] of Object.entries(fields)) {
+      if (own(legacy,k) && !own(raw,k)) continue;
       const v=own(raw,k)?raw[k]:f.default;
       if (f.type==="channel") {
         if (!Number.isInteger(v) || v<1 || v>16) fail(f.label+" 通道须为 1 至 16");
@@ -111,7 +114,7 @@ function createPages(manifest) {
       } else if (!Number.isFinite(v) || v<f.min || v>f.max || (f.type==="integer" && !Number.isInteger(v))) {
         fail(f.label+" 应为 "+f.min+" 至 "+f.max+" 的"+(f.type==="integer"?"整数":"数值"));
       }
-      values[k]=v;
+      if (own(spec,k)) values[k]=v;
     }
     if (key==="remote") {
       const channels=Object.keys(spec).filter(k=>spec[k].type==="channel").map(k=>values[k]);
@@ -241,7 +244,8 @@ function createPages(manifest) {
     const code=[
       "/* 自动生成。此处只分配静态实例，不会在上电时解锁或发送控制指令。 */",
       '#include "app_config.h"','#include "drv_serial.h"','#include "tsk_motor.h"',
-      ...(use("remote")?['#include "dvc_remote.h"']:[]),
+      ...(use("remote")?['#include "dvc_remote.h"','#ifndef REMOTE_FIXED_Y',
+        '#error "Export a full project for right-Y heading control"','#endif']:[]),
       ...(use("chassis")?['#include "chassis.h"']:[]),"",
       "#if DM02_CONFIG_VERSION != APP_CONFIG_VERSION",
       '#error "Use a matching firmware base for output-shaft rad/s"',

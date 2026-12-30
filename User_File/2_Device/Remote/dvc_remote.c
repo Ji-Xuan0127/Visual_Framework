@@ -41,21 +41,20 @@ bool remote_read(const remote_config_t *cfg, const sbus_t *sbus, uint32_t now_ms
 
     float dx = (out->left_x - cfg->left_x_mid) * cfg->left_x_dir;
     float dy = (out->left_y - cfg->left_y_mid) * cfg->left_y_dir;
-    float turn = (out->right_x - cfg->right_x_mid) * cfg->right_x_dir;
     float mag = sqrtf(dx * dx + dy * dy);
     if (mag >= cfg->dead_zone) {
         float scale = fmaxf(mag, cfg->stick_range);
         out->x = dx / scale;
         out->y = dy / scale;
     }
-    if (fabsf(turn) >= cfg->dead_zone) {
-        out->turn = turn / fmaxf(fabsf(turn), cfg->stick_range);
+    /* 原车固定角度分支，比例已换成刻度/rad。回中死区内指向软件零位。 */
+    float offset = (out->right_y - cfg->right_y_mid) * cfg->right_y_dir;
+    if (fabsf(offset) >= cfg->dead_zone) {
+        out->heading_rad = offset / cfg->angle_scale;
     }
-    out->neutral = mag < cfg->dead_zone && fabsf(turn) < cfg->dead_zone;
-    out->heading_rad = (out->right_y - cfg->right_y_mid) * cfg->right_y_dir / cfg->angle_scale;
+    out->neutral = mag < cfg->dead_zone && fabsf(offset) < cfg->dead_zone;
     int enable = (out->swa - cfg->switch_mid) * cfg->swa_dir;
     out->enabled = enable > 0;
     out->released = enable < 0;
-    out->fixed_heading = (out->swb - cfg->switch_mid) * cfg->swb_dir >= 0;
     return true;
 }

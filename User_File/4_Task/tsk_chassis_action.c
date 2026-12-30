@@ -8,7 +8,6 @@
 #include <math.h>
 
 static chassis_status_t state;
-static uint32_t last_ms;
 
 const chassis_status_t *chassis_status(void)
 {
@@ -65,7 +64,6 @@ static bool arm_wheels(uint32_t now)
         }
     }
     state.armed = true;
-    last_ms = now;
     return true;
 }
 
@@ -76,17 +74,15 @@ static bool set_velocity(const task_status_t *status, uint32_t now)
     state.command = (chassis_speed_t){
         .vx_m_s = rc->x * cfg->v_max_m_s,
         .vy_m_s = rc->y * cfg->v_max_m_s,
-        .w_rad_s = rc->turn * cfg->w_max_rad_s
+        .w_rad_s = 0.0f  /* 未配置航向反馈时只平移 */
     };
 #if APP_USE_HWT101CT
-    if (cfg->heading && !chassis_heading_step(cfg, &state.heading, rc->fixed_heading,
-            status->heading_zero_rad + rc->heading_rad, state.command.w_rad_s,
-            status->heading.yaw_rad, status->heading.gyro_z_rad_s,
-            (now - last_ms) * 0.001f, &state.command.w_rad_s)) {
+    if (cfg->heading && !chassis_heading_step(cfg, &state.heading,
+            status->heading_zero_rad + rc->heading_rad, status->heading.yaw_rad,
+            status->heading.gyro_z_rad_s, &state.command.w_rad_s)) {
         return false;
     }
 #endif
-    last_ms = now;
     if (!chassis_solve(cfg, state.command, state.wheel_rad_s)) {
         return false;
     }
@@ -129,9 +125,10 @@ void chassis_tick(uint32_t now)
         chassis_stop();
         return;
     }
-    /* 上电、掉线或故障后不接受一直保持的高档。必须先关闭，再回中切到使能档。 */
+    /* 仅检查参与控制的摇杆。上电、掉线或故障后必须先关闭，再回中切到使能档。 */
+    bool neutral = chassis_config.heading ? rc->neutral : (rc->x == 0.0f && rc->y == 0.0f);
     if (!state.armed) {
-        bool allow = state.ready && rc->neutral && !(chassis_config.heading && rc->fixed_heading);
+        bool allow = state.ready && neutral;
         state.ready = false;
         if (!allow || !arm_wheels(now)) {
             return;
@@ -139,7 +136,7 @@ void chassis_tick(uint32_t now)
     }
     if (!state.running) {
         /* 传统达妙的使能是异步的。所有电调确认前不刷新目标，沿用 20 ms 超时。 */
-        if (!rc->neutral || (chassis_config.heading && rc->fixed_heading)) {
+        if (!neutral) {
             chassis_stop();
             return;
         }
