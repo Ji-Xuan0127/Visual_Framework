@@ -6,7 +6,19 @@
     "board": {
       "label": "板载基础",
       "depends": [],
-      "files": ["2_Device/BSP/Board/bsp_board.c", "2_Device/BSP/Board/bsp_board.h"],
+      "files": [
+        "2_Device/BSP/Board/bsp_board.c", "2_Device/BSP/Board/bsp_board.h",
+        "2_Device/BSP/Buzzer/bsp_buzzer.c", "2_Device/BSP/Buzzer/bsp_buzzer.h",
+        "2_Device/BSP/Key/bsp_key.c", "2_Device/BSP/Key/bsp_key.h",
+        "2_Device/BSP/Power/bsp_power.c", "2_Device/BSP/Power/bsp_power.h",
+        "2_Device/BSP/WS2812/bsp_ws2812.c", "2_Device/BSP/WS2812/bsp_ws2812.h",
+        "1_Middleware/Driver/ADC/drv_adc.c", "1_Middleware/Driver/ADC/drv_adc.h",
+        "1_Middleware/Driver/OSPI/drv_ospi.c", "1_Middleware/Driver/OSPI/drv_ospi.h",
+        "1_Middleware/Driver/SPI/drv_spi.c", "1_Middleware/Driver/SPI/drv_spi.h",
+        "1_Middleware/Driver/UART/drv_uart.c", "1_Middleware/Driver/UART/drv_uart.h",
+        "1_Middleware/Driver/USB/drv_usb.c", "1_Middleware/Driver/USB/drv_usb.h",
+        "1_Middleware/Driver/WDG/drv_wdg.c", "1_Middleware/Driver/WDG/drv_wdg.h"
+      ],
       "required": true
     },
     "timestamp": {
@@ -14,6 +26,14 @@
       "depends": [],
       "files": ["1_Middleware/System/Timestamp/sys_timestamp.c", "1_Middleware/System/Timestamp/sys_timestamp.h"],
       "required": true
+    },
+    "pure": {
+      "label": "Pure 纯净版库",
+      "hint": "手动初始化",
+      "depends": ["algorithms", "pid", "plotter", "powermeter"],
+      "libraries": ["can", "dji", "dm", "dm_group", "bmi088", "w25q64"],
+      "files": ["dm02_pure.h", "2_Device/Motor/Motor_DJI/dvc_dji_control.c",
+                "2_Device/Motor/Motor_DJI/dvc_dji_control.h"]
     },
     "can": {
       "label": "CAN 收发",
@@ -123,17 +143,64 @@
       "files": ["3_Module/Chassis/chassis.c", "3_Module/Chassis/chassis.h",
                 "4_Task/tsk_chassis_action.c", "4_Task/tsk_chassis_action.h"]
     },
+    "plotter": {
+      "label": "Serialplot / VOFA+",
+      "hint": "UART · USB",
+      "depends": [],
+      "files": [
+        "2_Device/Plotter/dvc_plotter.c", "2_Device/Plotter/dvc_plotter.h",
+        "2_Device/Plotter/Serialplot/dvc_serialplot.c", "2_Device/Plotter/Serialplot/dvc_serialplot.h",
+        "2_Device/Plotter/Vofa/dvc_vofa.c", "2_Device/Plotter/Vofa/dvc_vofa.h"
+      ]
+    },
+    "powermeter": {
+      "label": "功率计",
+      "hint": "UART · CAN",
+      "depends": [],
+      "files": ["2_Device/Powermeter/dvc_powermeter.c", "2_Device/Powermeter/dvc_powermeter.h"]
+    },
     "bmi088": {
       "label": "BMI088",
-      "depends": [],
-      "files": ["2_Device/BSP/BMI088/bsp_bmi088.c", "2_Device/BSP/BMI088/bsp_bmi088.h"],
+      "depends": ["algorithms", "pid"],
+      "files": [
+        "2_Device/BSP/BMI088/Accel/bsp_bmi088_accel.c",
+        "2_Device/BSP/BMI088/Accel/bsp_bmi088_accel.h",
+        "2_Device/BSP/BMI088/Accel/bsp_bmi088_accel_register.h",
+        "2_Device/BSP/BMI088/Gyro/bsp_bmi088_gyro.c",
+        "2_Device/BSP/BMI088/Gyro/bsp_bmi088_gyro.h",
+        "2_Device/BSP/BMI088/Gyro/bsp_bmi088_gyro_register.h",
+        "2_Device/BSP/BMI088/bsp_bmi088.c",
+        "2_Device/BSP/BMI088/bsp_bmi088.h",
+        "2_Device/BSP/BMI088/bsp_bmi088_fusion.c",
+        "2_Device/BSP/BMI088/bsp_bmi088_fusion.h",
+        "2_Device/BSP/BMI088/bsp_bmi088_heater.c",
+        "2_Device/BSP/BMI088/bsp_bmi088_heater.h"
+      ],
       "hint": "SPI2"
     },
     "w25q64": {
       "label": "W25Q64JV",
       "depends": [],
-      "files": ["2_Device/BSP/W25Q64JV/bsp_w25q64.c", "2_Device/BSP/W25Q64JV/bsp_w25q64.h"],
+      "files": ["2_Device/BSP/W25Q64JV/bsp_w25q64.c", "2_Device/BSP/W25Q64JV/bsp_w25q64.h",
+                "2_Device/BSP/W25Q64JV/bsp_w25q64jv.h"],
       "hint": "OSPI2"
+    },
+    "algorithms": {
+      "label": "Pure 算法库",
+      "hint": "矩阵 · 四元数 · KF / EKF",
+      "depends": ["dsp"],
+      "files": [
+        "1_Middleware/Algorithm/Basic/alg_basic.c", "1_Middleware/Algorithm/Basic/alg_basic.h",
+        "1_Middleware/Algorithm/Complex/alg_complex.c", "1_Middleware/Algorithm/Complex/alg_complex.h",
+        "1_Middleware/Algorithm/FSM/alg_fsm.c", "1_Middleware/Algorithm/FSM/alg_fsm.h",
+        "1_Middleware/Algorithm/Filter/EKF/alg_filter_ekf.c", "1_Middleware/Algorithm/Filter/EKF/alg_filter_ekf.h",
+        "1_Middleware/Algorithm/Filter/Frequency/alg_filter_frequency.c", "1_Middleware/Algorithm/Filter/Frequency/alg_filter_frequency.h",
+        "1_Middleware/Algorithm/Filter/Kalman/alg_filter_kalman.c", "1_Middleware/Algorithm/Filter/Kalman/alg_filter_kalman.h",
+        "1_Middleware/Algorithm/Matrix/alg_matrix.c", "1_Middleware/Algorithm/Matrix/alg_matrix.h",
+        "1_Middleware/Algorithm/Quaternion/alg_quaternion.c", "1_Middleware/Algorithm/Quaternion/alg_quaternion.h",
+        "1_Middleware/Algorithm/Queue/alg_queue.c", "1_Middleware/Algorithm/Queue/alg_queue.h",
+        "1_Middleware/Algorithm/Slope/alg_slope.c", "1_Middleware/Algorithm/Slope/alg_slope.h"
+      ]
     },
     "pid": {
       "label": "PID",
@@ -164,11 +231,10 @@
       "label": "CMSIS-DSP",
       "depends": [],
       "files": [],
-      "available": false,
-      "reason": "仓库未提供 arm_math.h 和 Cortex-M7 硬浮点库",
-      "defines": ["ARM_MATH_CM7"],
-      "include_dir": null,
-      "library": null
+      "hint": "Cortex-M7 硬浮点",
+      "defines": ["ARM_MATH_CM7", "ARM_MATH_MATRIX_CHECK", "ARM_MATH_ROUNDING"],
+      "include_dir": "../Middlewares/ST/ARM/DSP/Inc",
+      "library": "../Middlewares/ST/ARM/DSP/Lib/libarm_cortexM7lfsp_math.a"
     }
   },
   "project": {

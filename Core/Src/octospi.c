@@ -7,7 +7,7 @@
   ******************************************************************************
   * @attention
   *
-  * Copyright (c) 2026 STMicroelectronics.
+  * Copyright (c) 2025 STMicroelectronics.
   * All rights reserved.
   *
   * This software is licensed under terms that can be found in the LICENSE file
@@ -45,11 +45,11 @@ void MX_OCTOSPI2_Init(void)
   hospi2.Init.DualQuad = HAL_OSPI_DUALQUAD_DISABLE;
   hospi2.Init.MemoryType = HAL_OSPI_MEMTYPE_MICRON;
   hospi2.Init.DeviceSize = 23;
-  hospi2.Init.ChipSelectHighTime = 4;
+  hospi2.Init.ChipSelectHighTime = 1;
   hospi2.Init.FreeRunningClock = HAL_OSPI_FREERUNCLK_DISABLE;
   hospi2.Init.ClockMode = HAL_OSPI_CLOCK_MODE_3;
   hospi2.Init.WrapSize = HAL_OSPI_WRAP_NOT_SUPPORTED;
-  hospi2.Init.ClockPrescaler = 8;
+  hospi2.Init.ClockPrescaler = 2;
   hospi2.Init.SampleShifting = HAL_OSPI_SAMPLE_SHIFTING_HALFCYCLE;
   hospi2.Init.DelayHoldQuarterCycle = HAL_OSPI_DHQC_DISABLE;
   hospi2.Init.ChipSelectBoundary = 0;
@@ -231,4 +231,3 @@ void HAL_OSPI_MspDeInit(OSPI_HandleTypeDef* ospiHandle)
 /* USER CODE BEGIN 1 */
 
 /* USER CODE END 1 */
-

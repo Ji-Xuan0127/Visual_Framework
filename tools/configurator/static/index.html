@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>DM-MC02 · 工程配置器</title>
+<title>DM-MC02 Pure C · 工程配置器</title>
 <link rel="icon" href="data:,">
 <style>
 :root {
@@ -274,7 +274,7 @@ pre {font:13px/1.55 var(--mono);background:#11262e;color:#d4eee9;padding:16px;bo
   <div class="brand row">
    <span class="mark"><svg><use href="#board"/></svg></span>
    <h1>工程配置器</h1>
-   <span class="board">DM-MC02 &nbsp; / &nbsp; STM32H723VGT6</span>
+   <span class="board">DM-MC02 Pure C &nbsp; / &nbsp; STM32H723VGT6</span>
   </div>
   <div class="row">
    <span class="status row"><i class="dot"></i>本地运行</span>
@@ -374,8 +374,9 @@ pre {font:13px/1.55 var(--mono);background:#11262e;color:#d4eee9;padding:16px;bo
 <dialog id="newDialog">
  <h2>新建工程</h2>
  <p>选择初始配置。当前未生成的修改将被替换，磁盘上的工程会保留。</p>
- <div class="actions wrap"><button data-close>取消</button><button id="empty">空白配置</button>
-  <button id="example">三轴示例</button><button id="newChassis" class="primary">四轮底盘</button></div>
+ <div class="actions wrap"><button data-close>取消</button><button id="empty">最小工程</button>
+  <button id="example">三轴示例</button><button id="newChassis">四轮底盘</button>
+  <button id="newPure" class="primary">Pure 纯净版</button></div>
 </dialog>
 <dialog id="logDialog">
  <div class="row spread"><h2 id="logTitle">编译日志</h2><button data-close>关闭</button></div>
@@ -439,7 +440,7 @@ function freeze(on) {
 function renderModules() {
   const row = key => {
     const m = manifest.modules[key], bus = m.bus;
-    const extra = m.pins || m.hint || (key === "dsp" ? "缺少库" : "");
+    const extra = m.pins || m.hint || "";
     return `<label class="check ${bus ? key : ''}" title="${esc(m.reason || m.hint || m.label)}">
       <input type="checkbox" data-module="${key}" ${m.available===false ? "disabled" : ""}>
       ${bus ? '<i class="bus-marker"></i>':''}${esc(m.label)}
@@ -447,13 +448,17 @@ function renderModules() {
   };
   const modules=$("modules");
   modules.insertAdjacentHTML("beforeend",`
+    <div class="section"><h3>框架 · C11</h3>${row("pure")}
+    <p class="hint">包含 Pure 算法和设备驱动。默认只启动定时任务、时间戳和看门狗。可按需启用下方设备。</p></div>
     <div class="section"><h3>CAN 总线 · 1 Mbit/s</h3>${["can1","can2","can3"].map(row).join("")}</div>
     <div class="section"><h3>串口与通信</h3>${row("serial")}
      <div class="ports">${["uart1","uart2","uart3","uart5","uart7","uart10"].map(row).join("")}</div>
      ${row("usb")}${row("sbus")}
     </div>
-    <div class="section"><h3>板载设备与算法</h3>${["bmi088","w25q64","pid","dsp"].map(row).join("")}
-    <p class="hint">板载基础与 TIM5 始终启用。</p></div>
+    <div class="section"><h3>板载设备与算法</h3>${["bmi088","w25q64","algorithms","pid","dsp"].map(row).join("")}
+    <p class="hint">勾选传感器或 Flash 后，上电时探测设备。加热默认关闭。</p></div>
+    <div class="section"><h3>调试与测量</h3>${["plotter","powermeter"].map(row).join("")}
+    <p class="hint">按需调用，通信端口由应用指定。</p></div>
     <div class="section"><details><summary>电机驱动库</summary>
     <p class="hint">实例会自动引入驱动，也可单独选用协议库。</p>
     ${Object.keys(manifest.drivers).map(row).join("")}</details></div>`);
@@ -480,7 +485,8 @@ function syncModules() {
       ((cfg.chassis?.heading || cfg.modules.includes("hwt101ct")) && ["serial","uart7"].includes(k));
     input.disabled=!!locked || spec.available===false || (auto && k!=="serial" && k!=="uart5");
     const tag=input.parentElement.querySelector("small");
-    tag.textContent=auto && !spec.port ? "自动" : tag.dataset.extra;
+    const included=cfg.modules.includes("pure") && manifest.modules.pure.libraries.includes(k);
+    tag.textContent=auto && !spec.port ? "自动" : included && !input.checked ? "库已编译" : tag.dataset.extra;
   }
 }
 function renderBuses() {
@@ -748,7 +754,8 @@ function setProject(config,folder,rev="",legacy=false) {
   $("pathLabel").textContent=rev?"当前工程目录":"导出到父目录";
   $("scope").textContent=web?web.scope:rev?"增量生成只替换 project_config.json 和 3_Generated 下的三个文件。4_Task 保持原样。":
     "首次导出完整固件工程。后续生成只更新配置和生成文件，保留 4_Task 下的手写代码。";
-  if (legacyBase) $("scope").textContent="旧配置已换算为输出轴 rad/s。请核对减速比，"+(web?
+  if (legacyBase==="bsp") $("scope").textContent="当前工程使用旧版底座。选择“另存为新工程”导出 Pure C 完整框架，再迁移手写任务。";
+  else if (legacyBase) $("scope").textContent="旧配置已换算为输出轴 rad/s。请核对减速比，"+(web?
     "下载完整工程，后续导入新工程的配置即可生成增量包。":"选择“另存为新工程”，迁移手写任务时核对转速。");
   message("");$("logButton").hidden=true;
   showPath();showBus("");verify(0);
@@ -756,15 +763,16 @@ function setProject(config,folder,rev="",legacy=false) {
 $("projectName").oninput=e=>{cfg.project_name=e.target.value;change()};
 $("directory").oninput=()=>{showPath();message("");buttons()};
 $("new").onclick=()=>$("newDialog").showModal();
-function start(empty) {
+function start(preset) {
   $("newDialog").close();
-  const base=clone(manifest.default_config || {schema_version:manifest.schema_version,modules:[],motors:[]});
+  const template=preset==="example"?manifest.example_config:preset==="default"?manifest.default_config:null;
+  const base=clone(template || {schema_version:manifest.schema_version,modules:preset==="empty"?[]:["pure"],motors:[]});
   base.project_name="My_DM02";
-  if(empty) {base.modules=[];base.motors=[];delete base.remote;delete base.chassis}
   setProject(base,manifest.default_directory);
 }
-$("empty").onclick=()=>start(true);
-$("example").onclick=()=>start(false);
+$("newPure").onclick=()=>start("pure");
+$("empty").onclick=()=>start("empty");
+$("example").onclick=()=>start("example");
 $("open").onclick=()=>{
   $("loadError").textContent="";
   if(revision) $("loadPath").value=$("directory").value;
@@ -778,7 +786,7 @@ $("loadForm").onsubmit=async e=>{
   try {
     const p=await api("load",{directory:$("loadPath").value});
     $("loadDialog").close();
-    setProject(p.config,p.directory,p.revision,p.migrated);
+    setProject(p.config,p.directory,p.revision,p.migrated || (p.legacy_bsp?"bsp":false));
     toast("已加载 "+cfg.project_name);
   } catch(err) { $("loadError").textContent=err.message; }
   finally {form.inert=false}
@@ -817,9 +825,8 @@ for (const b of document.querySelectorAll("[data-close]")) b.onclick=()=>b.close
 async function init() {
   manifest=await api("manifest");
   if (web) web.mount();
-  $("example").disabled=!manifest.default_config;
-  if(!manifest.default_config) $("example").textContent="示例配置缺失或无效";
-  else if(manifest.default_config.motors.length!==3) $("example").textContent="框架默认配置";
+  $("example").disabled=!manifest.example_config;
+  if(!manifest.example_config) $("example").textContent="示例配置缺失或无效";
   renderModules();
   wireDeployment();
   $("newBus").innerHTML=manifest.buses.map(b=>`<option value="${b}">${busKey(b).toUpperCase()}</option>`).join("");
@@ -833,7 +840,7 @@ async function init() {
     $("addDialog").close();
     insert(driver,$("newBus").value);
   };
-  start(false);
+  start("default");
 }
 init().catch(err=>message("加载失败 "+err.message,true));
 </script>

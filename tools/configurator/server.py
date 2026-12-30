@@ -13,10 +13,10 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, StrictBool
 
 if __package__:
-    from .generator import CONFIG, ROOT, build_project, generate, load_project, read_config
+    from .generator import CONFIG, ROOT, build_project, example_config, generate, load_project, read_config
     from .validation import HERE, MANIFEST, validate
 else:  # 直接运行 server.py
-    from generator import CONFIG, ROOT, build_project, generate, load_project, read_config
+    from generator import CONFIG, ROOT, build_project, example_config, generate, load_project, read_config
     from validation import HERE, MANIFEST, validate
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -94,7 +94,11 @@ def manifest():
         default = validate(read_config(ROOT / CONFIG)).get("config")
     except (ValueError, OSError):
         pass
-    return dict(MANIFEST, default_config=default, default_directory=str(ROOT.parent))
+    try:
+        example = example_config()
+    except (ValueError, OSError):
+        example = None
+    return dict(MANIFEST, default_config=default, example_config=example, default_directory=str(ROOT.parent))
 
 
 @app.post("/api/validate")

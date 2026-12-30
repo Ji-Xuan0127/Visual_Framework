@@ -223,12 +223,19 @@ function createPages(manifest) {
     const mask=fn=>enabled.reduce((n,k)=>n|fn(modules[k]),0);
     const sources=keys=>[...new Set(keys.flatMap(k=>modules[k].files.filter(p=>p.endsWith(".c"))))].sort();
     const cmake=["# 自动生成。只筛选清单中已知的源文件，保留用户新增的任务与驱动。"];
-    for (const [key,keys] of [["CATALOG",all],["ENABLED",enabled]]) {
+    const compiled=enabled.flatMap(k=>[k,...(modules[k].libraries||[])]);
+    for (const [key,keys] of [["CATALOG",all],["ENABLED",compiled]]) {
       cmake.push("set(APP_"+key+"_SOURCES", ...sources(keys).map(p=>'    "' +p+ '"'),")");
     }
     cmake.push("list(REMOVE_ITEM USER_SOURCES ${APP_CATALOG_SOURCES})",
       "list(APPEND USER_SOURCES ${APP_ENABLED_SOURCES})",
       "target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE DM02_GENERATED=1)");
+    if (use("dsp")) {
+      const dsp=modules.dsp;
+      cmake.push("target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE "+dsp.defines.join(" ")+")",
+        'target_include_directories(${CMAKE_PROJECT_NAME} SYSTEM PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/'+dsp.include_dir+'")',
+        'target_link_libraries(${CMAKE_PROJECT_NAME} "${CMAKE_CURRENT_SOURCE_DIR}/'+dsp.library+'")');
+    }
     const header=[
       "/* 自动生成，修改工程根目录的 project_config.json 后请重新生成。 */",
       "#ifndef DM02_APP_CONFIG_H","#define DM02_APP_CONFIG_H","#define APP_CONFIG_VERSION "+config.schema_version,"",
@@ -249,11 +256,10 @@ function createPages(manifest) {
       ...(use("chassis")?['#include "chassis.h"']:[]),"",
       "#if DM02_CONFIG_VERSION != APP_CONFIG_VERSION",
       '#error "Use a matching firmware base for output-shaft rad/s"',
+      "#endif","#if DM02_PURE_BSP_VERSION != 1",
+      '#error "Export a full Pure C project before applying incremental updates"',
       "#endif",""
     ];
-    if (!use("serial")) code.push(
-      "/* Cube USB 仍引用接收入口。关闭 Serial 时不分配通信队列，丢弃上行字节。 */",
-      "void serial_usb_rx_isr(const uint8_t *data, uint32_t len)","{","    (void)data;","    (void)len;","}");
     const cf=n=>(n!==0 && Math.abs(n)<0.0001 ? n.toExponential().replace(/e-(\d)$/,"e-0$1") :
       Number.isInteger(n)?n+".0":String(n))+"f";
     function pid(m,p="") {
@@ -328,7 +334,7 @@ function createPages(manifest) {
       "project_config.json":JSON.stringify(config,null,2)+"\n",
       "User_File/3_Generated/app_modules.cmake":cmake.join("\n")+"\n",
       "User_File/3_Generated/app_config.h":header.join("\n")+"\n",
-      "User_File/3_Generated/app_generated.c":code.join("\n")+"\n"
+      "User_File/3_Generated/app_generated.c":code.join("\n").trimEnd()+"\n"
     };
   }
   return {validate,render};

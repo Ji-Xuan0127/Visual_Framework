@@ -5,6 +5,7 @@
 #include "drv_serial.h"
 #include "bsp_board.h"
 #include "sys_timestamp.h"
+#include "sbus_test_frame.h"
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
@@ -69,16 +70,6 @@ bool can_send(can_bus_t bus, const can_frame_t *frame)
     ++sent;
     last = *frame;
     return true;
-}
-
-static void pack_sbus(uint8_t frame[25], const uint16_t channels[16], uint8_t flags)
-{
-    memset(frame, 0, 25);
-    frame[0] = 0x0f;
-    for (unsigned i = 0; i < 176; ++i) {
-        frame[1+i/8] |= ((channels[i/11] >> (i%11)) & 1u) << (i%8);
-    }
-    frame[23] = flags;
 }
 
 static void sticks(bool enabled, int dy, uint16_t right_x, int right_dy, uint16_t swb, uint8_t flags)

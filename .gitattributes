@@ -15,3 +15,5 @@
 *.j2 text eol=lf
 *.html text eol=lf
 *.bat text eol=crlf
+*.a binary
+Middlewares/ST/ARM/DSP/Inc/arm_math.h -whitespace

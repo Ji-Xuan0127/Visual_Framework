@@ -43,11 +43,21 @@ def read_config(path):
     return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
+def example_config():
+    """独立保存三轴示例，避免更改根工程配置后丢失预设。"""
+    return _checked(read_config(HERE / "examples/Three_Axis.json"))["config"]
+
+
 def _checked(config):
     report = validate(config)
     if not report["ok"]:
         raise ConfigError("\n".join(report["errors"]))
     return report
+
+
+def _compiled_modules(enabled):
+    # Pure 附带可手动调用的库。源文件参与编译不会打开对应的上电任务。
+    return set(enabled).union(*(MODULES[k].get("libraries", []) for k in enabled))
 
 
 def render(config):
@@ -67,11 +77,11 @@ def render(config):
 
     context = dict(report, modules=MODULES, motors=motors, catalog=sources(MODULES),
                    deployment=MANIFEST["deployment"],
-                   selected=sources(enabled),
+                   selected=sources(_compiled_modules(enabled)),
                    can_mask=sum(1 << (int(k[-1]) - 1) for k in enabled if "bus" in MODULES[k]),
                    serial_mask=sum(1 << MODULES[k]["index"] for k in enabled if "port" in MODULES[k]),
                    dji_pid=any(m["driver"] == "dji" and m["mode"] == "speed" for m in motors))
-    output = {GENERATED / name: env.get_template(name + ".j2").render(context).encode("utf-8")
+    output = {GENERATED / name: (env.get_template(name + ".j2").render(context).rstrip("\n") + "\n").encode("utf-8")
               for name in TEMPLATES}
     output[CONFIG] = (json.dumps(config, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
     return output
@@ -131,7 +141,12 @@ def _check_base(project):
 
 
 def _check_modules(project, enabled):
-    files = [path for k in enabled for path in MODULES[k]["files"]]
+    options = (project / "User_File/app_options.h").read_text(encoding="utf-8-sig").splitlines()
+    if f'#define DM02_CONFIG_VERSION {MANIFEST["schema_version"]}' not in options:
+        raise ConfigError("该底座使用旧版电机单位，请先导出新版完整工程，再迁移手写任务并核对 rad/s")
+    if "#define DM02_PURE_BSP_VERSION 1" not in options:
+        raise ConfigError("旧版底座缺少 Pure C 外设和任务接口，请先另存为新工程并迁移手写任务")
+    files = [path for k in _compiled_modules(enabled) for path in MODULES[k]["files"]]
     if "dsp" in enabled:
         spec = MODULES["dsp"]
         if not spec["library"] or not spec["include_dir"]:
@@ -169,7 +184,9 @@ def load_project(directory):
     report = _checked(config)
     if rev != _revision(project):
         raise ConfigError("工程已被其他程序更新，请重新加载")
-    return dict(report, directory=str(project), revision=rev)
+    options = (project / "User_File/app_options.h").read_text(encoding="utf-8-sig").splitlines()
+    return dict(report, directory=str(project), revision=rev,
+                legacy_bsp="#define DM02_PURE_BSP_VERSION 1" not in options)
 
 
 def _ignore(folder, names):
@@ -214,9 +231,6 @@ def _create(target, output):
 def _update(target, output, revision):
     _check_managed(target)
     _check_base(target)
-    marker = f'#define DM02_CONFIG_VERSION {MANIFEST["schema_version"]}'
-    if marker not in (target / "User_File/app_options.h").read_text(encoding="utf-8-sig").splitlines():
-        raise ConfigError("该底座使用旧版电机单位，请先导出新版完整工程，再迁移手写任务并核对 rad/s")
     if not (target / CONFIG).is_file():
         raise ConfigError("增量更新必须先加载已导出工程")
     if not revision or revision != _revision(target):

@@ -32,4 +32,8 @@ uint32_t serial_rx_dropped(serial_port_t port);
  * 忙、未枚举、只读端口或长度不在 1~SERIAL_TX_MAX 时返回 false，不排队。 */
 bool serial_write(serial_port_t port, const uint8_t *data, size_t len);
 
+/* 仅供统一 UART / USB 接收回调使用。 */
+void serial_rx_isr(serial_port_t port, const uint8_t *data, size_t length);
+void serial_rx_error_isr(serial_port_t port);
+
 #endif

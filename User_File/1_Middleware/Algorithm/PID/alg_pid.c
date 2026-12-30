@@ -71,3 +71,59 @@ invalid:
     }
     return false;
 }
+
+/* dm02_test_pure / alg_pid.cpp */
+void alg_pure_pid_reset(alg_pure_pid_t *p)
+{
+    if (!p) return;
+    p->integral = p->previous_measurement = p->previous_error = p->previous_target = 0.0f;
+}
+
+bool alg_pure_pid_step(alg_pure_pid_t *p, float target, float measured, float dt_s, float *out)
+{
+    if (!p || !out || !isfinite(target) || !isfinite(measured) || !isfinite(dt_s) || dt_s <= 0 ||
+        !isfinite(p->kp) || !isfinite(p->ki) || !isfinite(p->kd) || !isfinite(p->kf) ||
+        !isfinite(p->integral_limit) || p->integral_limit < 0 ||
+        !isfinite(p->output_limit) || p->output_limit < 0 ||
+        !isfinite(p->dead_zone) || p->dead_zone < 0 ||
+        !isfinite(p->separate) || p->separate < 0 ||
+        !isfinite(p->variable_a) || p->variable_a < 0 ||
+        !isfinite(p->variable_b) || p->variable_b < p->variable_a) goto invalid;
+
+    float error = target - measured;
+    float magnitude = fabsf(error);
+    if (magnitude <= p->dead_zone) {
+        target = measured;
+        error = magnitude = 0;
+    } else {
+        error -= copysignf(p->dead_zone, error);
+    }
+
+    float ratio = 1.0f;
+    if (p->variable_b > 0.0f && magnitude > p->variable_a) {
+        ratio = magnitude >= p->variable_b ? 0.0f :
+                (p->variable_b - magnitude) / (p->variable_b - p->variable_a);
+    }
+    if (p->ki == 0 || (p->separate > 0 && magnitude >= p->separate)) {
+        p->integral = 0.0f;
+    } else {
+        p->integral += ratio * dt_s * error;
+        if (!isfinite(p->integral)) goto invalid;
+        if (p->integral_limit > 0) p->integral = clamp(p->integral, p->integral_limit / fabsf(p->ki));
+    }
+    float delta = p->derivative_on_measurement ? p->previous_measurement - measured :
+                                                error - p->previous_error;
+    float output = p->kp * error + p->ki * p->integral + p->kd * delta / dt_s +
+                   p->kf * (target - p->previous_target);
+    if (!isfinite(output)) goto invalid;
+    p->previous_measurement = measured;
+    p->previous_target = target;
+    p->previous_error = error;
+    *out = p->output_limit > 0 ? clamp(output, p->output_limit) : output;
+    return true;
+
+invalid:
+    alg_pure_pid_reset(p);
+    if (out) *out = 0.0f;
+    return false;
+}

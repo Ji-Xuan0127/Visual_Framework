@@ -5,6 +5,11 @@
  * 防止读时间的中断插入 HAL 清除更新标志和本模块累加小时数之间。 */
 static volatile uint32_t elapsed_hours;
 
+void timestamp_init(void)
+{
+    elapsed_hours = 0;
+}
+
 void timestamp_on_overflow(void)
 {
     ++elapsed_hours;
@@ -30,3 +35,15 @@ uint32_t timestamp_ms(void)
 {
     return (uint32_t)(timestamp_us() / 1000u);
 }
+
+float timestamp_seconds(void) { return (float)timestamp_us() * 1e-6f; }
+float timestamp_milliseconds(void) { return (float)timestamp_us() * 1e-3f; }
+
+void timestamp_delay_us(uint64_t us)
+{
+    uint64_t start = timestamp_us();
+    while (timestamp_us() - start < us) {}
+}
+
+void timestamp_delay_ms(uint32_t ms) { timestamp_delay_us((uint64_t)ms * 1000); }
+void timestamp_delay_s(uint32_t seconds) { timestamp_delay_us((uint64_t)seconds * 1000000); }

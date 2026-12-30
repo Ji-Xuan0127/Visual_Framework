@@ -13,7 +13,10 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/3_Generated/app_modules.cmake" AND
     include(3_Generated/app_modules.cmake)
     list(APPEND USER_SOURCES "3_Generated/app_generated.c")
 else()
-    message(STATUS "未生成完整模块清单，使用内置三轴示例配置")
+    message(STATUS "未生成完整模块清单，使用 Pure 空白入口")
+    target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE ARM_MATH_CM7 ARM_MATH_MATRIX_CHECK ARM_MATH_ROUNDING)
+    target_include_directories(${CMAKE_PROJECT_NAME} SYSTEM PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../Middlewares/ST/ARM/DSP/Inc")
+    target_link_libraries(${CMAKE_PROJECT_NAME} "${CMAKE_CURRENT_SOURCE_DIR}/../Middlewares/ST/ARM/DSP/Lib/libarm_cortexM7lfsp_math.a")
 endif()
 
 set(USER_INCLUDE_DIRS "")

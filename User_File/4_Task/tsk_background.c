@@ -4,9 +4,12 @@
 #include "bsp_board.h"
 #include "bsp_w25q64.h"
 #include "drv_serial.h"
-#include "iwdg.h"
+#include "drv_wdg.h"
 #include "sys_timestamp.h"
 #include "tsk_motor.h"
+#if APP_USE_BMI088
+#include "bsp_bmi088_heater.h"
+#endif
 #if APP_USE_CHASSIS
 #include "tsk_chassis_action.h"
 #endif
@@ -20,7 +23,8 @@ static uint32_t last_slow;
 static uint32_t last_control_ms;
 #endif
 #if APP_USE_BMI088
-static uint32_t last_imu;
+static uint32_t last_imu, last_heater;
+static bmi088_fusion_t fusion;
 #endif
 
 const task_status_t *Task_Status(void)
@@ -36,7 +40,8 @@ void Task_BackgroundInit(void)
     status.flash_ready = w25q64_init();
 #endif
 #if APP_USE_BMI088
-    status.imu_ready = bmi088_init();
+    status.imu_ready = bmi088_init() && bmi088_fusion_init(&fusion, NULL);
+    status.imu_dma = status.imu_ready && bmi088_stream_start();
 #endif
 #if APP_USE_SERIAL
     status.serial_ready = serial_init();
@@ -46,7 +51,7 @@ void Task_BackgroundInit(void)
 #endif
     last_slow = timestamp_ms();
 #if APP_USE_BMI088
-    last_imu = last_slow;
+    last_imu = last_heater = last_slow;
 #endif
 #if APP_USE_SBUS || APP_USE_HWT101CT
     last_control_ms = last_slow;
@@ -222,6 +227,37 @@ static void control_1ms(uint32_t now)
 #endif
 }
 
+#if APP_USE_BMI088
+static void receive_imu(uint32_t now)
+{
+    if (!status.imu_ready) return;
+    uint64_t gyro_us, accel_us;
+    if (status.imu_dma) {
+        if (!bmi088_stream_poll(&status.imu, &gyro_us, &accel_us)) {
+            if (now - last_imu > 10u) status.imu_valid = status.attitude_valid = false;
+            if (now - last_imu > 50u) {
+                /* DRDY 未接或 DMA 故障时退回兼容轮询，不阻塞其他设备初始化。 */
+                bmi088_stream_stop();
+                status.imu_dma = false;
+            }
+            return;
+        }
+    } else {
+        if (now - last_imu < 5u) return;
+        last_imu = now;
+        if (!bmi088_read(&status.imu)) {
+            status.imu_valid = status.attitude_valid = false;
+            return;
+        }
+        gyro_us = accel_us = timestamp_us();
+    }
+    last_imu = now;
+    status.imu_valid = true;
+    status.attitude_valid = bmi088_fusion_update(&fusion, &status.imu, gyro_us, accel_us);
+    if (status.attitude_valid) status.attitude = fusion.attitude;
+}
+#endif
+
 static void run_periodic(uint32_t ticks_1ms, uint32_t now)
 {
     static uint32_t last_tick;
@@ -238,16 +274,20 @@ static void run_periodic(uint32_t ticks_1ms, uint32_t now)
     control_1ms(now);
 
 #if APP_USE_BMI088
-    if (now - last_imu >= 5u) {
-        last_imu = now;
-        status.imu_valid = status.imu_ready && bmi088_read(&status.imu);
+    if (now - last_heater >= 128u) {
+        last_heater = now;
+        /* 本次直接核验电压和传感器时效，避免前台延迟后用缓存数据重新开启加热。 */
+        status.battery_valid = board_battery_read(&status.battery_v);
+        bool fresh = status.imu_valid && now - last_imu <= 10u;
+        (void)bmi088_heater_update(fresh ? &status.imu : NULL,
+                                   status.battery_valid ? status.battery_v : 0.0f);
     }
 #endif
     if (now - last_slow >= 100u) {
         last_slow = now;
         status.battery_valid = board_battery_read(&status.battery_v);
         /* 只有主循环正常运行时才喂狗，不能放在 SysTick 中断中。 */
-        (void)HAL_IWDG_Refresh(&hiwdg1);
+        IWDG_Independent_Feed();
     }
 }
 
@@ -267,6 +307,9 @@ void Task_BackgroundPoll(uint32_t ticks_1ms)
     receive_heading(now);
 #endif
     run_periodic(ticks_1ms, now);
+#if APP_USE_BMI088
+    receive_imu(now);
+#endif
 #if APP_USE_USB
     usb_diagnostics(now);
 #endif

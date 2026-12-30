@@ -77,7 +77,7 @@ window.dm02Pages = (() => {
         if (!loaded.ok) throw new Error(loaded.errors.join("\n"));
         setProject(loaded.config,"","",loaded.migrated);
         message(loaded.migrated ? "旧配置已换算为输出轴 rad/s，请下载新版完整工程并迁移手写任务。" :
-          "已加载 "+loaded.config.project_name+"。增量包仅适用于同版底座。");
+          "已加载 "+loaded.config.project_name+"。从旧框架升级到 Pure C 时，请下载完整工程。");
       } catch (err) {
         message("导入失败，当前配置已保留。\n"+err.message,true);
       } finally {
@@ -86,5 +86,5 @@ window.dm02Pages = (() => {
       }
     };
   }
-  return {api,mount,scope:"新建工程请下载完整 ZIP。\n\n更新时导入 project_config.json，再将增量包解压至原工程根目录。包内不含 4_Task。\n\n编译请在本机使用 CMake 或 CLion。"};
+  return {api,mount,scope:"新建或从旧框架升级到 Pure C，请下载完整 ZIP 并单独迁移手写任务。\n\n同版底座更新时导入 project_config.json，将增量包解压至工程根目录。包内不含 4_Task。"};
 })();

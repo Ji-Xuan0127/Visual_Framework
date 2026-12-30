@@ -15,15 +15,10 @@
 #if DM02_CONFIG_VERSION != APP_CONFIG_VERSION
 #error "Use a matching firmware base for output-shaft rad/s"
 #endif
+#if DM02_PURE_BSP_VERSION != 1
+#error "Export a full Pure C project before applying incremental updates"
+#endif
 
-{% if 'serial' not in enabled %}
-/* Cube USB 仍引用接收入口。关闭 Serial 时不分配通信队列，丢弃上行字节。 */
-void serial_usb_rx_isr(const uint8_t *data, uint32_t len)
-{
-    (void)data;
-    (void)len;
-}
-{% endif %}
 {% macro pid(m, p='') -%}
 { .kp = {{ m[p+'kp'] | cf }}, .ki = {{ m[p+'ki'] | cf }}, .kd = {{ m[p+'kd'] | cf }},
         .integral_limit = {{ m[p+'integral_limit'] | cf }}, .output_limit = {{ m[p+'output_limit'] | cf }} }

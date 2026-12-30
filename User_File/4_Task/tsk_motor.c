@@ -4,24 +4,6 @@
 #include <math.h>
 #include <stddef.h>
 
-#ifndef DM02_GENERATED
-/* 不使用配置器时沿用原三轴示例。生成工程的实例表见 3_Generated/app_generated.c。 */
-static alg_pid_t speed_pid = { .kp = 183.37713f, .integral_limit = 200.0f, .output_limit = 800.0f };
-const motor_config_t motor_configs[AXIS_COUNT] = {
-    [AXIS_DJI] = { .name = "dji", .kind = MOTOR_DJI, .bus = CAN_BUS_3, .period_ms = 1,
-        .limit = 2.7266213f, .tx_id = 0x200, .rx_id = 0x201,
-        .dji = {DJI_M3508, 1, DJI_M3508_RATIO}, .speed_pid = &speed_pid },
-    [AXIS_DM] = { .name = "dm", .kind = MOTOR_DM, .bus = CAN_BUS_2, .period_ms = 1,
-        .limit = 0.3f, .tx_id = 1, .rx_id = 0, .dm = DM_J4310_CONFIG(1, 0, DM_MODE_MIT) },
-    [AXIS_HT] = { .name = "ht", .kind = MOTOR_HT, .bus = CAN_BUS_1, .period_ms = 10,
-        .limit = 0.5f, .tx_id = 0x18001, .rx_id = 0x10100, .ht = {HT_4530, HT_S2, 1},
-        .ht_mode = HT_VELOCITY }
-};
-const motor_group_t motor_groups[APP_GROUP_COUNT] = {
-    { CAN_BUS_3, MOTOR_DJI, 1, {AXIS_DJI, AXIS_COUNT, AXIS_COUNT, AXIS_COUNT} }
-};
-#endif
-
 _Static_assert(AXIS_COUNT == APP_MOTOR_COUNT, "电机配置与任务层不一致");
 enum { RX_TIMEOUT_MS = 50, TARGET_TIMEOUT_MS = 20, STOP_REPEATS = 3 };
 

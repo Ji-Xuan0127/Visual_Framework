@@ -22,6 +22,7 @@
 #include "usbd_cdc_if.h"
 
 /* USER CODE BEGIN INCLUDE */
+#include "drv_usb.h"
 
 /* USER CODE END INCLUDE */
 
@@ -270,12 +271,7 @@ static int8_t CDC_Control_HS(uint8_t cmd, uint8_t* pbuf, uint16_t length)
 static int8_t CDC_Receive_HS(uint8_t* Buf, uint32_t *Len)
 {
   /* USER CODE BEGIN 11 */
-  /* 在复用缓冲区之前复制本包，队满也要重挂 OUT 端点以接收后续数据。 */
-  serial_usb_rx_isr(Buf, *Len);
-  if (USBD_CDC_SetRxBuffer(&hUsbDeviceHS, UserRxBufferHS) != USBD_OK) {
-    return USBD_FAIL;
-  }
-  return (int8_t)USBD_CDC_ReceivePacket(&hUsbDeviceHS);
+  return (int8_t)USB_ReceiveCallback(Buf, *Len);
   /* USER CODE END 11 */
 }
 

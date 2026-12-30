@@ -23,4 +23,17 @@ void alg_pid_reset(alg_pid_t *pid);
  * 失败时返回 false、清空历史并将可写输出置零，调用者应停止本次闭环控制。 */
 bool alg_pid_step(alg_pid_t *pid, float target, float measured, float dt_s, float *out);
 
+/* Pure 的 Class_PID。限幅为 0 表示不限幅，和上面的电机专用接口分别使用。
+ * 变速积分从 variable_a 到 variable_b 线性降为零，两者为零时关闭。
+ * separate 非零时，误差绝对值达到阈值即清积分。kf 乘以每拍目标增量。 */
+typedef struct {
+    float kp, ki, kd, kf, integral_limit, output_limit;
+    float dead_zone, variable_a, variable_b, separate;
+    bool derivative_on_measurement;
+    float integral, previous_measurement, previous_error, previous_target;
+} alg_pure_pid_t;
+
+void alg_pure_pid_reset(alg_pure_pid_t *pid);
+bool alg_pure_pid_step(alg_pure_pid_t *pid, float target, float measured, float dt_s, float *out);
+
 #endif

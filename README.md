@@ -1,8 +1,14 @@
-# Visual_Framework · 达妙 DM_02
+# Visual_Framework · 达妙 DM-MC02 Pure C
 
 适用 **DM-MC-Board02 / STM32H723VGT6**。C11、STM32CubeH7 V1.13.1、Cortex-M7 硬浮点。外部晶振 24 MHz，系统时钟 480 MHz。工程保留 `Visual_Framework.ioc`，可在 CLion 或命令行用 CMake 构建。
 
-**默认上电不发电机指令**，两路 24 V、一路 5 V、舵机 PWM、蜂鸣器和 IMU 加热均关闭。启动时检测 BMI088 和 W25Q64JV，不擦写外部 Flash。外部独立供电的执行器仍要有自己的急停和通信超时保护。
+根工程按 [yssickjgd 的 dm02_test_pure](https://github.com/yssickjgd/damiao_mc02_bsp/tree/30ff2965d55afbcad500027b0e1e5031ea6f93b8/dm02_test_pure) 改写为 C11。默认选择 **Pure 纯净版**，电机实例为零。CubeMX 初始化后启动定时器、时间戳和看门狗。两路 24 V、一路 5 V、舵机 PWM、蜂鸣器和 IMU 加热均关闭。只有显式配置后才启动总线收发、BMI088 或 Flash 探测。启动不会擦写 Flash，也不会解锁电机。外部供电的执行器仍要有独立急停和通信超时保护。
+
+## 从 Pure 开始
+
+在 `User_File/4_Task/` 下新建 `my_task.c`，包含 [dm02_pure.h](User_File/dm02_pure.h)。实现 `Task_UserInit()` 和 `Task_UserLoop()` 就能接入自己的驱动。修改 [project_config.json](project_config.json) 后应重新生成配置。移植对照、C 示例、板载驱动说明和上板检查见 [Pure C 使用指南](User_File/PURE_PORT.md)。
+
+**旧工程首次升级请导出完整工程到新目录**，再迁移手写驱动和任务。原来的三轴工程保存在配置器的“三轴示例”中。已升级的工程可以继续使用 4 文件增量更新。
 
 ## 快速部署四轮全向底盘
 
@@ -27,7 +33,7 @@ python tools/configurator/generator.py generate tools/configurator/examples/RC_C
 
 ## 在线配置
 
-**[打开 DM-MC02 网页配置器](https://ji-xuan0127.github.io/Visual_Framework/)**，无需安装 Python。配置和导入的文件只在浏览器内处理。
+**[打开 DM-MC02 网页配置器](https://ji-xuan0127.github.io/Visual_Framework/)**，无需安装 Python。配置和导入的文件只在浏览器内处理。使用 Pure 底座时请确认页面有“Pure 纯净版”入口。若线上版本尚未更新，可使用同版的离线 HTML 或本地网页。
 
 - 新建时选择外设和电机，填写工程名，下载完整工程 ZIP。解压后用 CLion 打开含 `CMakeLists.txt` 的目录，或按文末命令编译。
 - 调整已有工程时，导入根目录的 `project_config.json`，下载增量包并解压到原工程根目录。增量包只含四个托管文件，不含 `4_Task`。完整工程 ZIP 带有初始任务骨架，请解压到新目录。
@@ -37,20 +43,21 @@ python tools/configurator/generator.py generate tools/configurator/examples/RC_C
 
 在框架仓库根目录运行 `.\tools\configurator\start.bat`，浏览器会打开 `http://127.0.0.1:8765/`。需要 Python 3.10+，首次启动会在工具自己的 `.venv` 安装依赖。固件编译工具见文末。按 Ctrl+C 关闭服务。
 
-1. 从四轮底盘、三轴示例或空白配置开始，勾选模块，按总线添加电机。可用十进制或 `0x` 十六进制填写编号及达妙 Master ID。页面依据协议计算 TX/RX ID，检查重号、共享帧槽位和依赖。
+1. 从 Pure 纯净版、四轮底盘、三轴示例或最小工程开始，勾选模块，按总线添加电机。可用十进制或 `0x` 十六进制填写编号及达妙 Master ID。页面依据协议计算 TX/RX ID，检查重号、共享帧槽位和依赖。
 2. 工程名以英文字母开头，可含数字、下划线和短横线。选择框架目录外的父目录，例如 `D:\STM32_Project\导出工程`，点“生成工程”，再选择 Debug 或 Release 编译。新工程可独立使用 CMake，目录里不包含配置器。
 3. 再次调整时，在原配置器中点“打开工程”，填入含 `project_config.json` 的工程根目录。增量生成仅替换该 JSON 和 `User_File/3_Generated/` 中的 `app_config.h`、`app_generated.c`、`app_modules.cmake`。任务层只在首次导出时复制。若手写代码引用了被删除或改名的轴，需同步修改引用。
 
-模块开关控制用户层编译、收发和设备任务，CubeMX 外设初始化保持原样。CMSIS-DSP 缺少头文件和匹配的硬浮点库，页面暂时禁用。只打开并编译信任的工程，编译会运行目标工程的 CMake 脚本。
+模块开关控制用户层编译、收发和设备任务。Pure 算法库使用随工程提供的 CMSIS-DSP Cortex-M7 硬浮点库。Pure 下标有“库已编译”的设备可手动调用，勾选设备才会启动对应的前台任务。只打开并编译信任的工程，编译会运行目标工程的 CMake 脚本。
 
 ## 从哪里改
 
 | 目录 | 职责 |
 | --- | --- |
-| [1_Middleware/Driver](User_File/1_Middleware/Driver) | CAN 中断入队、串口 DMA、USB CDC 字节流。中断不运行控制算法 |
-| [1_Middleware/Algorithm](User_File/1_Middleware/Algorithm) | PID 控制器，采样间隔用秒，带输出限幅和积分抗饱和 |
+| [1_Middleware/Driver](User_File/1_Middleware/Driver) | ADC、FDCAN、OSPI、SPI、UART、USB、WDG 和字节流队列 |
+| [1_Middleware/Algorithm](User_File/1_Middleware/Algorithm) | 矩阵、复数、四元数、PID、斜坡、状态机、队列、FIR、KF 与 EKF |
 | [2_Device/BSP](User_File/2_Device/BSP) | 板载电源、按键、舵机、蜂鸣器、电池电压、WS2812、BMI088、W25Q64JV |
 | [2_Device/Motor](User_File/2_Device/Motor) | 大疆、达妙、高擎各自的帧格式、模式和单位。协议层不依赖 HAL |
+| [2_Device/Plotter](User_File/2_Device/Plotter) · [Powermeter](User_File/2_Device/Powermeter) | Serialplot、VOFA+、UART 和 CAN 功率计 |
 | [2_Device/Sbus](User_File/2_Device/Sbus) | 标准 SBUS 25 字节帧，16+2 通道，丢帧、失控或 100 ms 超时离线 |
 | [2_Device/Remote](User_File/2_Device/Remote) | FS-i6X 十通道映射、摇杆校准和开关判定 |
 | [2_Device/WIT_IMU](User_File/2_Device/WIT_IMU) | UART7 接收 HWT101CT 航向和 Z 轴角速度 |
@@ -59,7 +66,7 @@ python tools/configurator/generator.py generate tools/configurator/examples/RC_C
 | [4_Task](User_File/4_Task) | 手写任务、周期调度、反馈路由、控制和停机 |
 | Core、Drivers、Middlewares、USB_DEVICE | CubeMX 初始化、ST HAL、CMSIS 和 USB 协议栈。自行添加的业务放在 User_File |
 
-手写的 `.c` / `.h` 文件放在 `User_File` 中的非生成目录下即可由 [User_File/CMakeLists.txt](User_File/CMakeLists.txt) 自动收集。缺少生成文件时回退到内置三轴示例。
+手写的 `.c` / `.h` 文件放在 `User_File` 中的非生成目录下即可由 [User_File/CMakeLists.txt](User_File/CMakeLists.txt) 自动收集。缺少生成文件时回退到 Pure 空白入口。
 
 ## 定时任务
 
@@ -75,13 +82,13 @@ python tools/configurator/generator.py generate tools/configurator/examples/RC_C
 
 回调在中断中执行，只放短操作。请将阻塞读写、延时和打印留在主循环。暂时不用高速中断时，可在 [tsk_config_and_callback.h](User_File/4_Task/tsk_config_and_callback.h) 将 `TASK_ENABLE_10US` 或 `TASK_ENABLE_125US` 设为 0。
 
-主循环通过 `Task_Loop()` 调用 [tsk_background.c](User_File/4_Task/tsk_background.c)。TIM7 通知主循环执行 `control_1ms()`，漏拍时只处理最新一次。IMU 每 5 ms 轮询，电压采样和喂狗每 100 ms 执行。已有电机接口只在主循环调用，避免与中断同时修改状态。
+纯净入口在 TIM7 每 1 ms 喂狗。启用电机、收发端口、BMI088 或 Flash 后，`Task_Loop()` 先运行 [tsk_background.c](User_File/4_Task/tsk_background.c) 再执行用户循环。TIM7 通知主循环执行 `control_1ms()`，漏拍只处理最新一次。电压读取和喂狗每 100 ms 在前台执行。BMI088 优先使用数据就绪中断与 SPI2 DMA，失效后回退到 5 ms 轮询。已有电机接口只在主循环调用。
 
 TIM5 提供 `timestamp_us()` 和 `timestamp_ms()`，跨小时连续计时。CAN 收帧和电机接口的 `now_ms` 使用 `timestamp_ms()`，不要与 `HAL_GetTick()` 混算。
 
-## 默认接线与电机配置
+## 三轴示例的接线与电机配置
 
-三路均为 **1 Mbit/s 经典 CAN**，硬件接收标准帧和扩展帧。下表是框架的默认示例，当前配置见 [project_config.json](project_config.json)。使用前核对电机铭牌、固件、ID、量程、总线负载及机构限位。
+三路均为 **1 Mbit/s 经典 CAN**。配置器启用的总线接收标准帧和扩展帧。下表对应仓库中的 `tools/configurator/examples/Three_Axis.json`。使用前核对电机铭牌、固件、ID、量程、总线负载及机构限位。
 
 | 总线 · RX / TX | 示例设备 | 目标和周期 | 同目录驱动还支持 |
 | --- | --- | --- | --- |
@@ -105,10 +112,10 @@ TIM5 提供 `timestamp_us()` 和 `timestamp_ms()`，跨小时连续计时。CAN 
 | UART5 | PD2，100000 8E2，只接收 SBUS。注意信号只应反相一次 |
 | USB CDC | PA11 / PA12，全速模式。发送 ASCII `?` 查询运行时间、外设、毫伏值及电机在线状态，不接收运动命令 |
 | SPI2 / SPI6 / OCTOSPI2 | BMI088 六轴及温度 / WS2812 / W25Q64JV 8 MiB |
-| TIM1 / TIM2 / TIM12 | 舵机 0~3 依次为 PE13、PE9、PA2、PA0，50 Hz。PB15 为蜂鸣器 |
+| TIM1 / TIM2 / TIM12 | 舵机 0~3 依次为 PE13、PE9、PA2、PA0，调用 `board_init()` 后为 50 Hz。PB15 为蜂鸣器 |
 | GPIO / ADC1 | PC14、PC13、PC15 控制 24V_0、24V_1、5V。PA15 为按键，PC4 为 11 倍分压采样，PB1 加热默认关闭 |
 
-UART 和 USB 共用 `serial_read()`、`serial_write()`，发送前复制数据，忙时返回 false。UART5 和 USB 的默认消费者在任务层。工程只开 I-Cache，启用 D-Cache 前需处理 DMA 缓冲区一致性。
+勾选端口后，UART 和 USB 共用 `serial_read()`、`serial_write()`，发送前复制数据，忙时返回 false。UART5、UART7 和 USB 的消费者按配置挂接到任务层。手写 Pure 工程可用 `UART_Init()` 和 `USB_Init()` 注册回调。工程只开 I-Cache，启用 D-Cache 前需处理 DMA 缓冲区一致性。
 
 ## 构建
 
@@ -121,4 +128,20 @@ cmake --build --preset Debug
 
 输出位于 `build/Debug/<工程名>.{elf,hex,bin}`。实板仍需验证供电、定时中断延迟、总线时序、传感器方向、接收机信号和机械限位。
 
-在框架仓库中可用 `.\tools\configurator\.venv\Scripts\python.exe tools/configurator/tests/test_configurator.py --host --build` 运行生成、保护和编译测试。`--host` 需要桌面 GCC，`--build` 需要 Arm 交叉编译工具链。测试工程在系统临时目录创建并自动清理。
+## 框架测试与离线配置器
+
+在框架仓库根目录执行。使用已安装 Jinja2 的 Python 环境。`--host` 需要桌面 GCC，`--build` 需要 Arm 交叉编译工具链。Linux 可加 `--sanitize` 使用 ASan 和 UBSan 检查内存和未定义行为。测试工程在系统临时目录创建并自动清理。
+
+```sh
+python tools/configurator/tests/test_configurator.py --host --build
+python tools/configurator/tests/check_pages.py
+```
+
+网页对照测试和离线打包需要 Node.js。打包前请将已有的 `build/pages` 移到备份目录，保持输出目录为空。
+
+```sh
+npm install --ignore-scripts --no-audit --no-fund --prefix build/pages-check fflate@0.8.2
+python tools/configurator/pages/build.py --offline
+```
+
+生成的 `build/pages/DM02_Pure_Configurator.html` 内嵌固件底座与压缩库，可单独复制到离线电脑上，用浏览器打开并导出工程。

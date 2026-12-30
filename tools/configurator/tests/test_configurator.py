@@ -17,7 +17,11 @@ from validation import DRIVERS, validate
 
 BUILD = "--build" in sys.argv
 HOST = "--host" in sys.argv
+SANITIZE = "--sanitize" in sys.argv
 MINIMAL = dict(schema_version=2, project_name="Small", modules=[], motors=[])
+PURE = dict(MINIMAL, project_name="Pure", modules=["pure"])
+PURE_HAL = dict(PURE, project_name="HalExt", modules=["pure", "can1", "uart5", "uart7",
+                                                       "usb", "bmi088", "w25q64"])
 
 
 def motor(name, driver, bus, number, **options):
@@ -69,6 +73,12 @@ def mixed_drive():
         motor("wheel_3", "dm_group", 3, 1, mode="DM_GROUP_VELOCITY", limit=2),
         motor("wheel_4", "ht", 3, 1, period_ms=1, limit=2),
     ]
+    return cfg
+
+
+def pure_mixed_drive():
+    cfg = mixed_drive()
+    cfg["modules"].extend(["pure", "usb", "bmi088", "w25q64"])
     return cfg
 
 
@@ -194,7 +204,7 @@ class Rules(unittest.TestCase):
 
     def test_incomplete(self):
         for item in (None, {}, [], dict(MINIMAL, project_name="../test"),
-                     dict(MINIMAL, modules=["dsp"]), dict(MINIMAL, modules=["fake"]),
+                     dict(MINIMAL, modules=["fake"]),
                      dict(MINIMAL, motors=[{"name": "m"}]), dict(MINIMAL, project_name="COM1")):
             self.assertFalse(validate(item)["ok"])
         cfg = copy.deepcopy(MULTI)
@@ -275,6 +285,19 @@ class Export(unittest.TestCase):
             gen.generate(MINIMAL, target, update=True, revision=gen.load_project(target)["revision"])
         self.assertEqual(before, hashes(target))
 
+    def test_pure_migration(self):
+        target = self.create(PURE)
+        self.assertFalse(gen.load_project(target)["legacy_bsp"])
+        options = target / "User_File/app_options.h"
+        options.write_text("#define DM02_CONFIG_VERSION 2\n", encoding="utf-8")
+        (target / "User_File/dm02_pure.h").rename(target / "held.h")
+        old = gen.load_project(target)
+        self.assertTrue(old["legacy_bsp"])
+        before = hashes(target)
+        with self.assertRaisesRegex(gen.ConfigError, "旧版底座缺少 Pure C"):
+            gen.generate(PURE, target, update=True, revision=old["revision"])
+        self.assertEqual(before, hashes(target))
+
     def test_legacy_remote_base(self):
         target = self.create(CHASSIS)
         (target / "User_File/2_Device/Remote/dvc_remote.h").write_text("/* SWB */", encoding="utf-8")
@@ -332,6 +355,59 @@ class Export(unittest.TestCase):
         with patch.object(gen.os, "replace", fail_third), self.assertRaises(PermissionError):
             gen.generate(dict(self.cfg, project_name="Small"), target, update=True, revision=before)
         self.assertEqual(before, gen.load_project(target)["revision"])
+
+    @unittest.skipUnless(BUILD, "加 --build 验证 Pure C 的入口、DSP 和混合底盘")
+    def test_arm_pure(self):
+        target = self.create(PURE)
+
+        def symbols(preset):
+            result = gen.build_project(target, preset)
+            self.assertTrue(result["ok"], result["log"][-3200:])
+            self.assertNotIn("warning:", result["log"].lower(), result["log"][-3200:])
+            elf = target / "build" / preset / "Pure.elf"
+            names = subprocess.check_output(["arm-none-eabi-nm", "--defined-only", str(elf)], text=True)
+            return {line.split()[-1] for line in names.splitlines() if line.split()}
+
+        names = symbols("Release")
+        self.assertTrue({"Task_Init", "Task_Loop", "HAL_TIM_PeriodElapsedCallback", "timestamp_on_overflow"} <= names)
+        self.assertTrue(names.isdisjoint({"Task_BackgroundInit", "motor_tick", "chassis_tick", "board_init",
+                                        "bmi088_init", "w25q64_init", "can_init", "serial_init",
+                                        "TIM_1ms_CAN_PeriodElapsedCallback", "CAN1_0x1fe_Tx_Data"}))
+        user = target / "User_File"
+        (user / "4_Task/extra_driver.c").write_text(
+            '#include "dm02_pure.h"\n'
+            'volatile float check;\n'
+            'void Task_UserInit(void) {\n'
+            '    alg_matrix_t a = ALG_MATRIX(2, 2, 1,2,3,4), b = ALG_MATRIX(2, 1, 1,2);\n'
+            '    if (alg_mat_mul(&b, &a, &b)) check = b.data[1];\n'
+            '}\n', encoding="utf-8")
+        self.assertIn("arm_mat_mult_f32", symbols("Debug"))
+        before = hashes(target / gen.TASK)
+        config = dict(pure_mixed_drive(), project_name="Pure")
+        gen.generate(config, target, update=True, revision=gen.load_project(target)["revision"])
+        names = symbols("Release")
+        self.assertTrue({"Task_BackgroundInit", "motor_tick", "chassis_tick", "bmi088_fusion_update",
+                         "arm_mat_mult_f32", "ht_encode", "dm_group_step", "dji_decode", "dm_decode",
+                         "hwt101ct_feed", "sbus_feed", "w25q64_init", "check"} <= names)
+        self.assertTrue(names.isdisjoint({"TIM_1ms_CAN_PeriodElapsedCallback", "CAN1_0x1fe_Tx_Data"}))
+        self.assertEqual(before, hashes(target / gen.TASK))
+
+    @unittest.skipUnless(BUILD, "加 --build 验证没有生成文件时的纯 C 工程")
+    def test_arm_pure_fallback(self):
+        target = self.create(MULTI)
+        (target / gen.GENERATED).rename(target / "saved_generated")
+        # 不经生成器，模拟只用 CMake 手写任务，不能意外启用原三轴实例。
+        for args in (["--preset", "Release"], ["--build", "--preset", "Release", "--parallel", "8"]):
+            run = subprocess.run(["cmake", *args], cwd=target, stdout=subprocess.PIPE,
+                                 stderr=subprocess.STDOUT, timeout=300)
+            log = gen._decode(run.stdout)
+            self.assertEqual(run.returncode, 0, log[-3200:])
+            self.assertNotIn("warning:", log.lower(), log[-3200:])
+        elf = target / "build" / "Release" / (MULTI["project_name"] + ".elf")
+        names = subprocess.check_output(["arm-none-eabi-nm", "--defined-only", str(elf)], text=True)
+        symbols = {line.split()[-1] for line in names.splitlines() if line.split()}
+        self.assertTrue({"Task_Init", "Task_Loop", "timestamp_on_overflow"} <= symbols)
+        self.assertTrue(symbols.isdisjoint({"Task_BackgroundInit", "motor_tick", "can_init", "serial_init"}))
 
     @unittest.skipUnless(BUILD, "加 --build 构建 CMake 固件")
     def test_arm_matrix(self):
@@ -394,6 +470,64 @@ class Export(unittest.TestCase):
             self.assertEqual("tsk_chassis_action.c" in commands, "chassis" in cfg)
             self.assertEqual("dvc_hwt101ct.c" in commands, cfg.get("chassis", {}).get("heading", False))
 
+    def host_exe(self, project, test, sources, *, hal=False):
+        user = project / "User_File"
+        exe = project / (test + ".exe")
+        flags = ["-std=gnu11" if hal else "-std=c11", "-DDM02_GENERATED", "-Wall", "-Wextra",
+                 "-Werror", "-O2", "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections"]
+        if SANITIZE:
+            flags += ["-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+                      "-fno-omit-frame-pointer", "-no-pie"]
+        if hal:
+            flags += ["-DSTM32H723xx", "-DUSE_HAL_DRIVER", "-DUSE_PWR_LDO_SUPPLY", "-include",
+                      str(Path(__file__).with_name("pure_hal_host.h"))]
+            for folder in ("Core/Inc", "USB_DEVICE/App", "USB_DEVICE/Target",
+                           "Drivers/STM32H7xx_HAL_Driver/Inc", "Drivers/STM32H7xx_HAL_Driver/Inc/Legacy",
+                           "Middlewares/ST/STM32_USB_Device_Library/Core/Inc",
+                           "Middlewares/ST/STM32_USB_Device_Library/Class/CDC/Inc",
+                           "Drivers/CMSIS/Device/ST/STM32H7xx/Include", "Drivers/CMSIS/Include"):
+                flags += ["-isystem", str(project / folder)]
+        includes = ["-I" + str(p) for p in sorted({p.parent for p in user.rglob("*.h")})]
+        subprocess.run(["gcc", *flags, *includes, str(Path(__file__).with_name(test + ".c")),
+                        *map(str, sources), "-o", str(exe), "-lm"], check=True)
+        subprocess.run([str(exe)], check=True, cwd=project)
+
+    @unittest.skipUnless(HOST, "加 --host 验证 Pure 算法、姿态解算和设备协议")
+    def test_host_pure_algorithms(self):
+        project = self.create(PURE)
+        user = project / "User_File"
+        algo = list((user / "1_Middleware/Algorithm").rglob("*.c"))
+        self.host_exe(project, "pure_algorithms_test", algo)
+        imu = user / "2_Device/BSP/BMI088"
+        self.host_exe(project, "pure_imu_test",
+                      [*algo, imu / "Accel/bsp_bmi088_accel.c", imu / "Gyro/bsp_bmi088_gyro.c",
+                       imu / "bsp_bmi088_fusion.c"])
+        devices = [src for folder in ("Motor", "Plotter", "Powermeter")
+                   for src in (user / "2_Device" / folder).rglob("*.c")]
+        self.host_exe(project, "pure_devices_test", [*algo, *devices])
+
+    def run_pure_hal(self, config):
+        project = self.create(config)
+        user = project / "User_File"
+        enabled = gen._compiled_modules(validate(config)["enabled"])
+        sources = [user / src for key in sorted(enabled)
+                   for src in gen.MODULES[key]["files"] if src.endswith(".c")]
+        sources.extend([project / gen.GENERATED / "app_generated.c",
+                        user / "4_Task/tsk_config_and_callback.c", user / "4_Task/tsk_background.c",
+                        user / "4_Task/tsk_motor.c", project / "USB_DEVICE/App/usbd_cdc_if.c",
+                        *[Path(__file__).with_name("pure_" + name + "_test.c")
+                          for name in ("board", "bus", "flash")]])
+        self.host_exe(project, "pure_hal_test", sources, hal=True)
+
+    @unittest.skipUnless(HOST, "加 --host 验证实际 STM32 HAL 声明与纯净、扩展两种回调路径")
+    def test_host_pure_callbacks(self):
+        for config in (PURE, PURE_HAL):
+            self.run_pure_hal(config)
+
+    @unittest.skipUnless(HOST, "加 --host 从 DMA 接收中断到四轮 CAN 合帧验证 Pure 集成")
+    def test_host_pure_drive(self):
+        self.run_pure_hal(dict(CHASSIS, modules=[*CHASSIS["modules"], "pure", "bmi088", "w25q64", "usb"]))
+
     @unittest.skipUnless(HOST, "加 --host 模拟底盘主循环")
     def test_host_chassis(self):
         for cfg in (CHASSIS, dict(direct_drive(), project_name="Translation"),
@@ -408,6 +542,7 @@ class Export(unittest.TestCase):
                        user / "4_Task/tsk_motor.c"]
             if not mixed:
                 sources.append(user / "4_Task/tsk_background.c")
+                sources.append(user / "1_Middleware/Driver/WDG/drv_wdg.c")
             for key in validate(cfg)["enabled"]:
                 if key not in ("board", "timestamp", "can", "serial"):
                     sources.extend(user / p for p in gen.MODULES[key]["files"] if p.endswith(".c"))

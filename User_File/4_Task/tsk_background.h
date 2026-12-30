@@ -3,6 +3,9 @@
 
 #include "app_options.h"
 #include "bsp_bmi088.h"
+#if APP_USE_BMI088
+#include "bsp_bmi088_fusion.h"
+#endif
 #if APP_USE_REMOTE
 #include "dvc_remote.h"
 #endif
@@ -18,6 +21,10 @@ typedef struct {
     bool key_pressed, remote_online;
     float battery_v;
     bmi088_sample_t imu;
+#if APP_USE_BMI088
+    bool imu_dma, attitude_valid;
+    bmi088_attitude_t attitude;
+#endif
     sbus_t remote;
 #if APP_USE_REMOTE
     remote_control_t controller;

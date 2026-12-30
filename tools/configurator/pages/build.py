@@ -1,5 +1,7 @@
 """生成 GitHub Pages 的静态站点，固件底座与网页共用同一次提交。"""
 
+import argparse
+import base64
 import hashlib
 import json
 import sys
@@ -16,7 +18,7 @@ OUTPUT = gen.ROOT / "build" / "pages"
 FFLATE = gen.ROOT / "build" / "pages-check" / "node_modules" / "fflate"
 
 
-def build():
+def build(offline=False):
     OUTPUT.mkdir(parents=True, exist_ok=True)
     if any(OUTPUT.iterdir()):
         raise SystemExit("请使用空的 build/pages 目录，避免发布无关文件")
@@ -36,7 +38,7 @@ def build():
                 if path.is_file() and rel not in gen.MANAGED:
                     z.write(path, rel.as_posix())
     sha = hashlib.sha256(archive.read_bytes()).hexdigest()
-    data = dict(MANIFEST, default_config=config, default_directory="",
+    data = dict(MANIFEST, default_config=config, example_config=gen.example_config(), default_directory="",
                 archive="firmware.zip?v=" + sha[:12], sha256=sha)
     payload = json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")
     scripts = [f'<script type="application/json" id="pages-data">{payload}</script>',
@@ -49,8 +51,18 @@ def build():
     ui = (gen.HERE / "static/deployment.js").read_text(encoding="utf-8")
     html = html.replace('<script src="/deployment.js"></script>', "<script>\n" + ui + "\n</script>")
     (OUTPUT / "index.html").write_text(html, encoding="utf-8", newline="\n")
+    if offline:
+        # 固件包和压缩库内嵌在同一文件，下载时仍经过浏览器版相同的 SHA-256 校验。
+        data["archive"] = "data:application/zip;base64," + base64.b64encode(archive.read_bytes()).decode("ascii")
+        local = html.replace(payload, json.dumps(data, ensure_ascii=False).replace("<", "\\u003c"), 1)
+        local = local.replace('<script src="fflate.js"></script>',
+                              "<script>\n" + (OUTPUT / "fflate.js").read_text(encoding="utf-8") + "\n</script>")
+        local = local.replace("配置仅在浏览器内处理", "离线版 · 配置仅在浏览器内处理")
+        (OUTPUT / "DM02_Pure_Configurator.html").write_text(local, encoding="utf-8", newline="\n")
     print("Pages", OUTPUT, "firmware.zip", archive.stat().st_size, sha)
 
 
 if __name__ == "__main__":
-    build()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--offline", action="store_true", help="同时生成内嵌固件底座和压缩库的单文件配置器")
+    build(offline=parser.parse_args().offline)
