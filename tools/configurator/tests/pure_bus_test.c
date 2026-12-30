@@ -238,11 +238,18 @@ static void uart_test(void)
 
 USBD_HandleTypeDef hUsbDeviceHS;
 static uint8_t *usb_rx, *usb_tx;
+#if APP_USE_USB_VOFA
+static unsigned usb_bytes, usb_frames;
+static bool moving;
+#endif
 static unsigned usb_events;
 uint8_t USBD_CDC_SetTxBuffer(USBD_HandleTypeDef *h, uint8_t *buffer, uint32_t len)
 {
     assert(h == &hUsbDeviceHS && len <= APP_TX_DATA_SIZE);
     usb_tx = buffer;
+#if APP_USE_USB_VOFA
+    usb_bytes = len;
+#endif
     return USBD_OK;
 }
 uint8_t USBD_CDC_SetRxBuffer(USBD_HandleTypeDef *h, uint8_t *buffer)
@@ -254,6 +261,9 @@ uint8_t USBD_CDC_SetRxBuffer(USBD_HandleTypeDef *h, uint8_t *buffer)
 uint8_t USBD_CDC_TransmitPacket(USBD_HandleTypeDef *h)
 {
     assert(h == &hUsbDeviceHS && !test_usb_irq);
+#if APP_USE_USB_VOFA
+    ++usb_frames;
+#endif
     return USBD_OK;
 }
 uint8_t USBD_CDC_ReceivePacket(USBD_HandleTypeDef *h)
@@ -324,14 +334,31 @@ static void dma_input(UART_HandleTypeDef *uart, const uint8_t *data, size_t leng
 static void drive_tick(bool enable, int right_y, bool flip, uint8_t flags)
 {
     TIM5->CNT += 1000;
-    const uint16_t channels[16] = {flip ? 2047 : 0, 1025, 1016 + right_y, 1027,
-                                   250, 300, enable ? 1807 : 240, flip ? 0 : 2047};
+    uint16_t channels[16] = {flip ? 2047 : 0, 1025, 1016 + right_y, 1027,
+                             250, 300, enable ? 1807 : 240, flip ? 0 : 2047};
+    uint8_t wit[22] = {0x55, 0x53, [10] = 0xa8, 0x55, 0x52, [21] = 0xa7};
+#if APP_USE_USB_VOFA
+    if (moving) {
+        channels[1] += 219;  /* Y = 0.3 */
+        channels[3] -= 292;  /* X = 0.4 */
+        wit[7] = 0x20;
+        wit[10] += wit[7];   /* 航向 45°，更新校验和 */
+        wit[18] = 1;
+        wit[21] += wit[18];  /* Z 轴角速度 2000 / 128 °/s */
+    }
+#endif
     uint8_t sbus[25];
     pack_sbus(sbus, channels, flags);
     dma_input(&huart5, sbus, sizeof sbus);
-    const uint8_t wit[22] = {0x55, 0x53, [10] = 0xa8, 0x55, 0x52, [21] = 0xa7};
     dma_input(&huart7, wit, sizeof wit);
     for (unsigned i = 0; i < 4; ++i) {
+#if APP_USE_USB_VOFA
+        if (moving) {
+            int rpm = (i % 2 ? -60 : 60) * (int)(i + 1);
+            payload[2] = (uint16_t)rpm >> 8;
+            payload[3] = (uint8_t)rpm;
+        }
+#endif
         header = (FDCAN_RxHeaderTypeDef){.Identifier=0x201+i, .DataLength=8, .IdType=FDCAN_STANDARD_ID};
         HAL_FDCAN_RxFifo0Callback(&hfdcan1, FDCAN_IT_RX_FIFO0_NEW_MESSAGE);
     }
@@ -341,17 +368,26 @@ static void drive_tick(bool enable, int right_y, bool flip, uint8_t flags)
 
 void test_drive_bus(void)
 {
+#if APP_USE_USB_VOFA
+    static USBD_CDC_HandleTypeDef cdc;
+    hUsbDeviceHS.pClassData = &cdc;
+    hUsbDeviceHS.dev_state = USBD_STATE_CONFIGURED;
+    serial_usb_rx_isr((const uint8_t *)"?", 1);
+#endif
     memset(payload, 0, sizeof payload);
     const uint8_t stop[8] = {0};
     const chassis_status_t *s = chassis_status();
     /* 注册手写监听不能重启 DMA 或抢走遥控器数据。 */
-    assert(UART_Init(&huart5, on_uart) && starts == 1 && sent == APP_USE_CODEX_REVISE);
+    assert(UART_Init(&huart5, on_uart) && starts == 1 && sent == APP_CHASSIS_DEFAULT);
     drive_tick(true, 0, false, 0);
     assert(Task_Status()->heading_online && Task_Status()->remote_online && !s->armed);
-    assert(sent == 2 * APP_USE_CODEX_REVISE && !memcmp(wheel_frame, stop, 8));
+    assert(sent == 2 * APP_CHASSIS_DEFAULT && !memcmp(wheel_frame, stop, 8));
     drive_tick(false, 0, false, 0);
     drive_tick(true, 0, true, 0);
     assert(s->running && s->command.w_rad_s == 0 && !memcmp(wheel_frame, stop, 8));
+#if APP_USE_USB_VOFA
+    assert(!usb_frames); /* 前 4 拍无输出，不能混入 ? 诊断文本。 */
+#endif
     /* 让两个 512 字节 DMA 缓冲区跨过半满、全满和 IDLE，右 X、SWB 每帧翻转。 */
     for (unsigned i = 0; i < 32; ++i) {
         unsigned before = sent;
@@ -360,6 +396,25 @@ void test_drive_bus(void)
         assert(fabsf(s->heading.target_rad - 124.0f / 247.168263f) < 0.0001f);
         assert(s->command.w_rad_s < 0 && (wheel_frame[0] & 0x80));
         for (unsigned j = 1; j < 4; ++j) assert(!memcmp(wheel_frame, wheel_frame + 2*j, 2));
+#if APP_USE_USB_VOFA
+        if (i == 0) {
+            assert(usb_frames == 1 && usb_bytes == 92);
+            float f[22];
+            memcpy(f, usb_tx, sizeof f);
+            assert(!memcmp(usb_tx + sizeof f, (uint8_t[]){0,0,0x80,0x7f}, 4));
+            const float rc[] = {0,1025,1140,1027,250,300,1807,2047,0,0};
+            assert(!memcmp(f, rc, sizeof rc));
+            assert(f[10]==0 && f[11]==0 && f[12]==s->command.w_rad_s && f[13]==0);
+            for (unsigned j=14; j<19; ++j) assert(f[j]==0);
+            assert(fabsf(f[19]-124.0f/4.3139f)<0.0001f && f[20]==s->heading.reference_rad_s && f[21]==0);
+            cdc.TxState=1;
+        } else if (i == 5) {
+            float right_x;
+            memcpy(&right_x,usb_tx,sizeof right_x);
+            assert(usb_frames==1 && right_x==0); /* 本拍右 X 翻转，忙时在途帧不可改写。 */
+            cdc.TxState=0;
+        } else if (i == 10) assert(usb_frames==2);
+#endif
     }
     unsigned before = sent;
     drive_tick(true, 124, false, 0x08); /* SBUS failsafe */
@@ -374,5 +429,24 @@ void test_drive_bus(void)
     assert(!s->armed && !Task_Status()->remote_online && !memcmp(wheel_frame, stop, 8));
     drive_tick(true, 0, false, 0);
     assert(Task_Status()->remote_online && !s->armed);
+#if APP_USE_USB_VOFA
+    /* 同时验证轮序、反馈方向、减速比和指令单位。 */
+    drive_tick(false, 0, false, 0);
+    drive_tick(true, 0, false, 0);
+    moving = true;
+    unsigned previous_frames = usb_frames;
+    for (unsigned i = 0; i < 5; ++i) drive_tick(true, 0, false, 0);
+    assert(s->running && usb_frames == previous_frames + 1);
+    float f[22];
+    memcpy(f, usb_tx, sizeof f);
+    assert(fabsf(f[10] - 1.368f) < 0.0001f && fabsf(f[11] - 1.026f) < 0.0001f);
+    assert(fabsf(f[13] - 1.71f) < 0.0001f);
+    for (unsigned i = 0; i < 4; ++i) {
+        float omega = (i % 2 ? -1.0f : 1.0f) * (i + 1) * 6.2831853f * 187 / 3591;
+        assert(fabsf(f[14 + i] - omega) < 0.0001f);
+    }
+    assert(fabsf(f[18] - 45) < 0.0001f && f[19] == 0);
+    assert(fabsf(f[21] - 34.90658504f / 128) < 0.0001f);
+#endif
 }
 #endif

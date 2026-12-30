@@ -42,7 +42,7 @@ bool chassis_solve_motion(const chassis_config_t *cfg, chassis_speed_t *speed,
 
     const float c = 0.70710678f;
     float w = limit(speed->w_rad_s, cfg->w_max_rad_s);
-#if APP_USE_CODEX_REVISE
+#if APP_CHASSIS_DEFAULT
     /* 原车按米写入常量。353.88f 再除以 1000 会多一次单精度舍入。 */
     float spin = w * (cfg->wheel_distance_mm == 353.88f ? 0.35388f : cfg->wheel_distance_mm / 1000.0f);
     float radius = cfg->wheel_radius_mm / 1000.0f;
@@ -98,7 +98,7 @@ bool chassis_heading_step(const chassis_config_t *cfg, chassis_heading_t *loop,
         return false;
     }
     /* 原双环 Ki、Kd 均为零。沿用外环死区扣除、内外环限幅和负向 Z 轴。 */
-#if APP_USE_CODEX_REVISE
+#if APP_CHASSIS_DEFAULT
     /* 复现 ChassisHeading 设置目标值、再由 Class_PID 减去实测值的顺序。 */
     const float angle_target = -yaw_rad + error;
     error = angle_target - (-yaw_rad);
@@ -112,3 +112,28 @@ bool chassis_heading_step(const chassis_config_t *cfg, chassis_heading_t *loop,
     *w_rad_s = limit(loop->reference_rad_s + correction, max);
     return true;
 }
+
+#if APP_CHASSIS_DEFAULT
+/* 每轮独立计算 M3508 速度环，输出 C620 的电流指令刻度。 */
+bool chassis_wheel_current(alg_pid_t *pid, float target, float measured, int32_t *raw)
+{
+    if (!pid || !raw || !isfinite(target) || !isfinite(measured) || !isfinite(pid->integral) ||
+        !isfinite(pid->ki) || pid->ki <= 0.0f) {
+        return false;
+    }
+    /* 生成表中参数为电调刻度。还原为原车的轮端力矩单位，按 1 ms 积分。
+     * 先约束上次累积的误差，再加入本拍误差，最后对总力矩限幅。 */
+    const float ratio = 3591.0f / 187.0f;
+    const float torque_per_amp = 0.3f / ratio;
+    const float counts_per_amp = 16384.0f / 20.0f;
+    const float per_count = 0.3f / counts_per_amp;
+    const float error = target - measured;
+    const float bound = pid->integral_limit / pid->ki;
+    pid->integral = fminf(bound, fmaxf(-bound, pid->integral)) + 0.001f * error;
+    const float torque = (pid->kp * per_count) * error + (pid->ki * per_count) * pid->integral;
+    const float max = pid->output_limit * per_count;
+    const float limited = fminf(max, fmaxf(-max, torque));
+    *raw = (int32_t)(limited / torque_per_amp / ratio * counts_per_amp);
+    return true;
+}
+#endif

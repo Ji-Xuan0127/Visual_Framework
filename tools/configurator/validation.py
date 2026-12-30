@@ -166,9 +166,14 @@ def _deployment(key, raw, motors):
     # 旧版右 X 和 SWB 的校准项可导入，校验后不再写入新配置。
     legacy = MANIFEST["deployment"]["legacy_remote"] if key == "remote" else {}
     fields = spec | legacy
-    if not isinstance(raw, dict) or set(raw) - set(fields) - ({"wheels"} if key == "chassis" else set()):
+    if not isinstance(raw, dict) or set(raw) - set(fields) - ({"wheels", "profile"} if key == "chassis" else set()):
         raise ValueError("请检查配置字段")
     values = {}
+    # 缺省时保留已有自定义工程的控制逻辑，不按数值猜测电机模式。
+    if key == "chassis" and "profile" in raw:
+        if raw["profile"] not in ("default", "custom"):
+            raise ValueError("底盘模式须为 default 或 custom")
+        values["profile"] = raw["profile"]
     for name, field in fields.items():
         if name in legacy and name not in raw:
             continue
@@ -219,7 +224,7 @@ def _deployment(key, raw, motors):
     return values
 
 
-def _check_revise(setup, motors):
+def _check_default_chassis(setup, motors):
     """原车模式固定硬件和参数，避免四轮误用单轴默认限幅。"""
     spec = MANIFEST["deployment"]
     for key in ("chassis", "remote"):
@@ -234,6 +239,28 @@ def _check_revise(setup, motors):
             raise ValueError(f"默认底盘的轮 {i} 需要 CAN1 #{i} 和原车 M3508 参数，调整参数请切换自定义底盘")
 
 
+def _usb_vofa(raw, setup):
+    """按原车信号表固定顺序，勾选顺序不影响 VOFA 的通道号。"""
+    spec = MANIFEST["usb_vofa"]
+    if not isinstance(raw, dict) or set(raw) - {"channels", "period_ms"}:
+        raise ValueError("请检查 USB VOFA 配置字段")
+    period = raw.get("period_ms", spec["default_period_ms"])
+    if type(period) is not int or period not in spec["periods_ms"]:
+        raise ValueError("请选择有效的 VOFA 发送周期")
+    selected = raw.get("channels")
+    if not isinstance(selected, list) or not selected or not all(isinstance(k, str) for k in selected):
+        raise ValueError("请至少选择一个 VOFA 信号")
+    allowed = []
+    for group in spec["groups"]:
+        src = group["source"]
+        if src in setup or (src == "heading" and setup.get("chassis", {}).get("heading")):
+            allowed.extend(group["signals"])
+    channels = [k for k in allowed if k in selected]
+    if len(channels) != len(selected):
+        raise ValueError("VOFA 信号重复、未知或缺少对应的遥控器、底盘或航向反馈")
+    return {"period_ms": period, "channels": channels}
+
+
 def validate(config):
     errors, frames, groups, used, seen = [], [], {}, {}, set()
     result = {"ok": False, "errors": errors, "frames": frames, "enabled": [], "added": []}
@@ -244,7 +271,7 @@ def validate(config):
     legacy = version == 1
     if type(version) is not int or version not in (1, MANIFEST["schema_version"]):
         errors.append("工程配置版本不匹配")
-    if set(config) - {"schema_version", "project_name", "modules", "motors", "remote", "chassis"}:
+    if set(config) - {"schema_version", "project_name", "modules", "motors", "remote", "chassis", "usb_vofa"}:
         errors.append("配置含不支持的字段，请检查版本")
     name = config.get("project_name")
     if (not isinstance(name, str) or not re.fullmatch(MANIFEST["project"]["pattern"], name)
@@ -305,11 +332,19 @@ def validate(config):
         elif key in config:
             errors.append(f'请启用 {MODULES[key]["label"]} 或移除对应配置')
 
-    if "codex_revise" in enabled and not errors:
+    if deployment.get("chassis", {}).get("profile") == "default" and not errors:
         try:
-            _check_revise(deployment, motors)
+            _check_default_chassis(deployment, motors)
         except ValueError as exc:
             errors.append(str(exc))
+
+    if "usb_vofa" in enabled:
+        try:
+            deployment["usb_vofa"] = _usb_vofa(config.get("usb_vofa", {}), deployment)
+        except ValueError as exc:
+            errors.append(str(exc))
+    elif "usb_vofa" in config:
+        errors.append("请启用 USB VOFA 或移除对应配置")
 
     pending = list(enabled)
     while pending:

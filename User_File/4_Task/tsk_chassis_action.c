@@ -79,7 +79,7 @@ static bool set_velocity(const task_status_t *status, uint32_t now)
 #if APP_USE_HWT101CT
     float target = status->heading_zero_rad + rc->heading_rad;
     float yaw = status->heading.yaw_rad;
-#if APP_USE_CODEX_REVISE
+#if APP_CHASSIS_DEFAULT
     /* 在 RAM 中扣除首次航向，与原车归零后的坐标系一致。 */
     target = rc->heading_rad;
     yaw -= status->heading_zero_rad;
@@ -133,7 +133,7 @@ void chassis_tick(uint32_t now)
         return;
     }
     /* 原车仅要求有效的 SWA 关闭→开启，自定义模式还需检查摇杆中位。 */
-#if APP_USE_CODEX_REVISE
+#if APP_CHASSIS_DEFAULT
     const bool allow_start = true;
 #else
     const bool allow_start = chassis_config.heading ? rc->neutral : (rc->x == 0.0f && rc->y == 0.0f);

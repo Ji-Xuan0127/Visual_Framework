@@ -1,12 +1,17 @@
 # 四轮全向底盘与 FS-i6X
 
-原车预设对照 [RC_Chassis_11.2 · Codex_Revise · 85d416e](https://github.com/Ji-Xuan0127/RC_Chassis_11.2/tree/85d416e0ef96c7bf9d05fda29f7d394b9a69ea42/User_File)。在 `modules` 中同时选择 `chassis` 和 `codex_revise`，锁定原车的轮序、速度环、几何、航向和遥控参数。TIM7 提供 1 ms 节拍，在主循环计算。保留框架的 CAN 故障、单轮反馈和控制超时停机保护。上电仅开板载 5 V，不写传感器 EEPROM。
+原车预设对照 [RC_Chassis_11.2 · 85d416e](https://github.com/Ji-Xuan0127/RC_Chassis_11.2/tree/85d416e0ef96c7bf9d05fda29f7d394b9a69ea42/User_File)。在 `modules` 中启用 `chassis`，通过 `chassis.profile` 选择控制方式。
+
+- `default` 为网页新建四轮底盘时的默认值，锁定原车轮序、速度环、几何、航向和遥控参数。
+- `custom` 允许自定义参数。旧配置缺少此字段时沿用自定义模式。
+
+TIM7 提供 1 ms 节拍，在主循环计算。保留框架的 CAN 故障、单轮反馈和控制超时停机保护。默认底盘的后台初始化先开启 5 V，随后模板的 `Task_UserInit()` 开启两路 24 V 和一路 5 V。航向归零不写传感器 EEPROM。
 
 ## 选择部署方式
 
 | 操作 | 适合的硬件 |
 | --- | --- |
-| 新建 → 四轮底盘，或无电机时勾选四轮全向底盘 | 默认使用 Codex_Revise，CAN1 的 M3508 编号 1～4，UART5 遥控，UART7 航向反馈，右 Y 定角 |
+| 新建 → 四轮底盘，或无电机时勾选四轮全向底盘 | 默认使用 CAN1 的 M3508 编号 1～4，UART5 遥控，UART7 航向反馈，右 Y 定角 |
 | 添加四轮预设 | 默认按原车配置新增四轮。选其他总线、编号 5～8 或关闭定角时使用自定义底盘 |
 | 已有电机时勾选四轮全向底盘 | CAN1 的 M3508 速度轴 1～4 齐全时按编号绑定。整组为单轴默认值时更新为底盘参数，已调参数保留。其他组合手动绑定 |
 | 单独勾选 FS-i6X | 只做通道映射，可从 `Task_Status()->controller` 读取，不执行底盘任务 |
@@ -49,7 +54,7 @@
 每行取前两列符号 `sx, sy`，轮端角速度为 `((sx·vx + sy·vy) / √2 + w·L) / r`。先按模长限制平移，再单独限制自转角速度。合成后如任一轮超出轮速上限或对应电机的目标限幅，四轮同比减速。最后乘安装方向。可在主机上单独调用 `chassis_solve()` 检查几何结果，函数不访问硬件。
 
 - 绑定大疆速度 PID、传统达妙速度、达妙一拖四速度或高擎速度模式。输出轴与车轮按直接连接处理。有额外传动时应核对实际轮端和反馈轴之间的比例。大疆的 `gear_ratio` 为转子到输出轴的总减速比，M3508 默认 3591/187，M2006 默认 36，GM6020 默认 1。达妙一拖四的反馈已经是输出轴，减速比只用于力矩换算。
-- 原车的 `chassis_revise.c` 每 1 ms 先限制上拍积分再累加，轮端力矩环 Kp 为 0.3，Ki 为 1.2，Kd 为 0，积分和总输出限幅分别为 0.6、2 N·m。换算到电调刻度后分别为 819.2、3276.8、0、1638.4、约 5461。CAN1 每拍发一帧 0x200，失能时四槽全零。自定义模式沿用通用 PID。
+- `chassis.c` 中的 `chassis_wheel_current()` 每 1 ms 先限制上拍积分再累加，轮端力矩环 Kp 为 0.3，Ki 为 1.2，Kd 为 0，积分和总输出限幅分别为 0.6、2 N·m。换算到电调刻度后分别为 819.2、3276.8、0、1638.4、约 5461。CAN1 每拍发一帧 0x200，失能时四槽全零。自定义模式沿用通用 PID。
 - 四轮由 `tsk_chassis_action.c` 独占。手写任务不应同时调用这些轴的解锁和目标接口。其他轴仍按正常流程使用。非主动反馈的电调需要先在主循环按需调用 `motor_probe()` 并确认有效反馈。
 
 ## 遥控与航向
@@ -75,13 +80,13 @@ HWT101CT TX 接 PE7 / UART7 RX，共地，预先配置为 115200 8N1，建议 10
 
 原车上电或故障恢复后必须先收到 SWA 关闭再开启，**使能时直接采纳当前杆位**。SBUS 丢帧标志仅丢弃该帧，不刷新计时。失控标志或连续 100 ms 没有好帧会停机，航向或角速度帧龄超过 50 ms 也会停机。
 
-旧配置可导入。配置器会去掉 `right_x_mid`、`right_x_dir` 和 `swb_dir`，保留已有通道映射及 `heading` 选择。若原先是 `heading: false`，请在接好 HWT101CT 后开启右 Y 定角。关闭定角时，右 Y 也不参与解锁和运动。升级旧工程时需完整导出，增量包不会更新 `2_Device`、`3_Module` 和 `4_Task` 下的代码。
+早期将原车控制单独列为模块的配置，导入前需移除旧的独立控制模块名，保留 `chassis` 并在 `chassis` 对象中设置 `"profile": "default"`。配置器会去掉 `right_x_mid`、`right_x_dir` 和 `swb_dir`，保留已有通道映射及 `heading` 选择。若原先是 `heading: false`，请在接好 HWT101CT 后开启右 Y 定角。关闭定角时，右 Y 也不参与解锁和运动。升级旧工程时需完整导出，增量包不会更新 `2_Device`、`3_Module` 和 `4_Task` 下的代码。
 
 迁移手写任务时，从 `remote_control_t.heading_rad` 读取目标相对角。`turn` 和 `fixed_heading` 已移除。`chassis_heading_step()` 直接接收目标航向、实测航向和 Z 轴角速度，调用方式见 `4_Task/tsk_chassis_action.c`。
 
 ## 台架检查
 
-1. 架空车轮，确认机械限位、硬件急停、电调通信超时及电源保护。原车模式只开 5 V，自定义模式默认不开供电。先关 SWA，摇杆回中，静止上电。
+1. 架空车轮，确认机械限位、硬件急停、电调通信超时及电源保护。核对 `Task_UserInit()` 中的供电设置，模板默认打开三路电源。先关 SWA，摇杆回中，静止上电。
 2. 在调试器查看 `Task_Status()->remote.channels`、`controller`、`remote_online`，有航向模块时还要看 `heading_online`、`heading.yaw_rad`、`heading.gyro_z_rad_s`。确认开关、摇杆回中、Y 轴和航向符号。
 3. 确认四路 `motor_online()` 为真。左杆和右 Y 回中，SWA 从关闭切到使能。检查 `chassis_status()->ready`、`armed`、`running` 和 `wheel_rad_s`。先确认右 X、SWB 动作不改变指令，再依次小幅拨动左 X、左 Y 和右 Y，对照 `controller.heading_rad`、`chassis_status()->heading.target_rad` 和各轮 `motor_read_motion()` 实测值。
 4. 逐项验证关闭 SWA、SBUS 丢帧/失控/超时（默认 100 ms）、航向任一路超时（50 ms）、单轮反馈中断（50 ms）、控制间隔超时（20 ms）和 CAN 发送失败。底盘撤销授权，通过原电机任务尝试停机，通信恢复不会自动重启。总线断线时无法保证停止帧送达。Bus-Off 要先排故再复位。

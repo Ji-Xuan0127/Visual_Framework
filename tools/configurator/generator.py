@@ -140,7 +140,8 @@ def _check_base(project):
         raise ConfigError("工程底座不完整，缺少 " + "、".join(missing))
 
 
-def _check_modules(project, enabled):
+def _check_modules(project, report):
+    enabled = report["enabled"]
     options = (project / "User_File/app_options.h").read_text(encoding="utf-8-sig").splitlines()
     if f'#define DM02_CONFIG_VERSION {MANIFEST["schema_version"]}' not in options:
         raise ConfigError("该底座使用旧版电机单位，请先导出新版完整工程，再迁移手写任务并核对 rad/s")
@@ -159,6 +160,10 @@ def _check_modules(project, enabled):
         header = project / "User_File/2_Device/Remote/dvc_remote.h"
         if "#define REMOTE_FIXED_Y 1" not in header.read_text(encoding="utf-8-sig").splitlines():
             raise ConfigError("旧版遥控任务不支持右 Y 定角。请另存为新工程并迁移手写任务")
+    if report["config"].get("chassis", {}).get("profile") == "default":
+        header = project / "User_File/3_Module/Chassis/chassis.h"
+        if "#define CHASSIS_CONTROL_VERSION 1" not in header.read_text(encoding="utf-8-sig").splitlines():
+            raise ConfigError("旧版底座缺少默认底盘速度环，请完整导出新工程并迁移手写任务")
 
 
 def _revision(project):
@@ -274,11 +279,11 @@ def generate(config, directory, *, update=False, revision=None):
             current = load_project(target)
             if current["config"]["project_name"] != config["project_name"]:
                 raise ConfigError("增量更新不能更改工程名，请另存为新工程")
-            _check_modules(target, report["enabled"])
+            _check_modules(target, report)
             _update(target, output, revision)
         else:
             target = parent / config["project_name"]
-            _check_modules(ROOT, report["enabled"])
+            _check_modules(ROOT, report)
             _create(target, output)
         return dict(directory=str(target), revision=_revision(target), config=report["config"],
                     managed=[rel.as_posix() for rel in MANAGED], updated=update)
@@ -300,7 +305,7 @@ def build_project(directory, preset="Debug", revision=None):
         project = Path(loaded["directory"])
         if revision and revision != loaded["revision"]:
             raise ConfigError("工程已改变，请重新加载后编译")
-        _check_modules(project, loaded["enabled"])
+        _check_modules(project, loaded)
         for rel, data in render(loaded["config"]).items():
             if rel != CONFIG and (not (project / rel).is_file()
                                   or (project / rel).read_bytes().replace(b"\r\n", b"\n") != data):

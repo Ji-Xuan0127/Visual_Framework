@@ -44,16 +44,17 @@ function wheelSummary() {
 }
 
 function renderDeployment() {
+  renderVofa();
   const c=cfg.chassis, r=cfg.remote;
-  const original=cfg.modules.includes("codex_revise");
+  const original=c?.profile==="default";
   $("customizeChassis").hidden=!original;
   $("quickAdd").hidden=!!c?.wheels.some(w=>w.axis);
   $("enableChassis").checked=!!c;
   $("enableRemote").checked=!!r;
   $("enableRemote").disabled=!!c;
   $("deployHint").textContent=original?
-    "默认使用 CAN1 #1～4，上电开启板载 5 V。SWA 打开即响应摇杆，请先回中。切换自定义后需自行配置供电。":c?
-    "自定义底盘需自行配置供电。上电先关 SWA，摇杆回中后再切到使能档。关闭底盘会保留电机。":
+    "默认使用 CAN1 #1～4。SWA 打开即响应摇杆，请先回中。模板的 Task_UserInit() 会开启两路 24 V 和一路 5 V。":c?
+    "自定义底盘请核对 Task_UserInit() 的供电设置。上电先关 SWA，摇杆回中后再切到使能档。关闭底盘会保留电机。":
     "勾选底盘默认使用 CAN1 #1～4 的 M3508，或添加其他总线和编号的轮组。";
   const drive=$("driveSetup"), remote=$("remoteSetup");
   drive.hidden=!c;
@@ -142,7 +143,8 @@ function setChassisDefaults(next) {
       return m && direction===1 && m.bus==="CAN_BUS_1" && Number(m.id)===i+1 &&
         matchesDefaults(m,wheel) && m.gear_ratio===manifest.drivers.dji.ratios[wheel.model];
     });
-  if (original) next.modules=[...new Set([...next.modules,"can1","codex_revise"])];
+  if (original) next.modules=[...new Set([...next.modules,"can1"])];
+  next.chassis.profile=original?"default":"custom";
   return next;
 }
 
@@ -188,7 +190,7 @@ function wireDeployment() {
     setProject(addWheelGroup(base,"CAN_BUS_1",1),manifest.default_directory);
   };
   $("customizeChassis").onclick=()=>{
-    choose("codex_revise",false);
+    cfg.chassis.profile="custom";
     renderMotors();change(0);
   };
   $("quickAdd").onclick=()=>{
@@ -218,7 +220,6 @@ function wireDeployment() {
       cfg=enableDrive(cfg);
     } else {
       choose("chassis",false);
-      choose("codex_revise",false);
       delete cfg.chassis;
       if (!cfg.modules.includes("remote")) delete cfg.remote;
     }
@@ -241,4 +242,85 @@ function wireDeployment() {
     wheelSummary();change();
   };
   $("copyProject").onclick=()=>setProject(cfg,manifest.default_directory);
+}
+
+// 选择信号不会自动创建电机、开启底盘或改动遥控配置。
+function vofaAvailable(group) {
+  return group.source==="heading" ? !!cfg.chassis?.heading : !!cfg[group.source];
+}
+
+function vofaKeys(availableOnly=false) {
+  return manifest.usb_vofa.groups.filter(g=>!availableOnly || vofaAvailable(g))
+    .flatMap(g=>Object.keys(g.signals));
+}
+
+function renderVofa() {
+  const spec=manifest.usb_vofa, setup=cfg.usb_vofa, available=vofaKeys(true);
+  $("enableVofa").checked=!!setup;
+  $("enableVofa").disabled=!setup && !available.length;
+  $("vofaOptions").hidden=!setup;
+  $("vofaSummary").textContent="";
+  $("vofaHint").textContent=!available.length?"先启用下方的四轮全向底盘或 FS-i6X 遥控器。":
+    setup?"USB CDC · JustFloat，按原车顺序发送选中的信号。":
+    "可选 "+available.length+" 路信号，开启后自动配置 USB CDC 和绘图驱动。";
+  if (!setup) return;
+  const keys=setup.channels, n=keys.length;
+  $("vofaSummary").textContent=n+" 路 · "+1000/setup.period_ms+" Hz · "+(n?(n+1)*4:0)+" B/帧";
+  $("vofaPeriod").value=String(setup.period_ms);
+  $("vofaGroups").innerHTML=spec.groups.map((group,i)=>{
+    const enabled=vofaAvailable(group), names=Object.keys(group.signals);
+    const all=names.every(k=>keys.includes(k));
+    if (!enabled && !names.some(k=>keys.includes(k))) return "";
+    const inputs=Object.entries(group.signals).map(([k,label])=>{
+      const ch=keys.indexOf(k);
+      return `<label class="signal"><input type="checkbox" data-signal="${k}" ${ch>=0?"checked":""}
+        ${!enabled && ch<0?"disabled":""}>${esc(label)}<b>${ch>=0?"CH"+ch:""}</b></label>`;
+    }).join("");
+    return `<section class="signal-group ${enabled?"":"unavailable"}">
+      <div class="row wrap"><h3>${esc(group.label)}</h3><small>${esc(group.unit)}</small>
+       <span class="fill"></span>
+       ${enabled?`<button class="bare" data-only="${i}">只看这组</button>`:"数据源已关闭"}
+       <button data-group="${i}">${all || !enabled?"取消整组":"全选整组"}</button>
+      </div><div class="signal-grid">${inputs}</div></section>`;
+  }).join("");
+}
+
+function wireVofa() {
+  const spec=manifest.usb_vofa;
+  $("vofaPeriod").innerHTML=spec.periods_ms.map(ms=>`<option value="${ms}">${ms} ms · ${1000/ms} Hz</option>`).join("");
+  $("enableVofa").onchange=e=>{
+    const on=e.target.checked;
+    choose("usb_vofa",on);
+    if (on) cfg.usb_vofa={period_ms:spec.default_period_ms,channels:vofaKeys(true)};
+    else delete cfg.usb_vofa;
+    $("vofaOptions").open=on;
+    renderVofa();change(0);
+  };
+  function select(keys) {
+    // 固定按清单顺序编号，取消前面的信号后，后续通道自动前移。
+    cfg.usb_vofa.channels=vofaKeys().filter(k=>keys.has(k));
+    renderVofa();change(0);
+  }
+  $("vofaPeriod").onchange=e=>{
+    cfg.usb_vofa.period_ms=Number(e.target.value);
+    renderVofa();change(0);
+  };
+  $("vofaGroups").onchange=e=>{
+    const key=e.target.dataset.signal, keys=new Set(cfg.usb_vofa.channels);
+    if (e.target.checked) keys.add(key); else keys.delete(key);
+    select(keys);
+    $("vofaGroups").querySelector(`[data-signal="${key}"]`)?.focus({preventScroll:true});
+  };
+  $("vofaOptions").onclick=e=>{
+    const button=e.target.closest("button");
+    if (!button) return;
+    const {signals,only,group}=button.dataset;
+    if (signals) return select(new Set(signals==="all"?vofaKeys(true):[]));
+    const item=spec.groups[only??group], names=Object.keys(item.signals);
+    if (only!==undefined) return select(new Set(names));
+    const keys=new Set(cfg.usb_vofa.channels);
+    const remove=!vofaAvailable(item) || names.every(k=>keys.has(k));
+    for (const k of names) if (remove) keys.delete(k); else keys.add(k);
+    select(keys);
+  };
 }

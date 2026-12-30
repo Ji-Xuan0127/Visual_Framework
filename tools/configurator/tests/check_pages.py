@@ -4,14 +4,20 @@ import json
 import subprocess
 from pathlib import Path
 
-from test_configurator import (CHASSIS, DRIVERS, LEGACY_REMOTE, MINIMAL, MULTI, PURE, PURE_HAL, direct_drive, gen,
-                               invalid_deployments, mixed_drive, motor, pure_mixed_drive, validate)
-from test_configurator import REVISE
+from test_configurator import (CHASSIS, DEFAULT_CHASSIS, DRIVERS, LEGACY_REMOTE, MINIMAL, MULTI, PURE, PURE_HAL,
+                               direct_drive, gen, invalid_deployments, mixed_drive, motor, pure_mixed_drive, validate,
+                               with_vofa)
 from validation import MANIFEST
 
 cases = [gen.read_config(gen.ROOT / gen.CONFIG), MINIMAL, MULTI, CHASSIS, direct_drive(), mixed_drive(),
-         REVISE, dict(REVISE, remote={"swa": 8}), dict(REVISE, motors=list(reversed(REVISE["motors"]))),
-         dict(REVISE, motors=[dict(m, limit=2.7266213) for m in REVISE["motors"]]),
+         DEFAULT_CHASSIS, dict(DEFAULT_CHASSIS, remote={"swa": 8}),
+         with_vofa(DEFAULT_CHASSIS), with_vofa(CHASSIS, ["wheel_3","vx","left_y"], 20),
+         with_vofa(direct_drive(), ["vy","wheel_1"]), with_vofa(dict(MINIMAL, modules=["remote"]), ["swa"]),
+         with_vofa(DEFAULT_CHASSIS, []), with_vofa(PURE, ["vx"]), with_vofa(DEFAULT_CHASSIS, ["vx","vx"]),
+         with_vofa(DEFAULT_CHASSIS, ["vx"], 0), with_vofa(direct_drive(), ["gyro_z"]),
+         dict(DEFAULT_CHASSIS, motors=list(reversed(DEFAULT_CHASSIS["motors"]))),
+         dict(CHASSIS, chassis=dict(CHASSIS["chassis"], profile="custom")),
+         dict(DEFAULT_CHASSIS, motors=[dict(m, limit=2.7266213) for m in DEFAULT_CHASSIS["motors"]]),
          PURE, PURE_HAL, gen.example_config(), pure_mixed_drive(), dict(CHASSIS, modules=["pure", "can1", "chassis"]),
          LEGACY_REMOTE, *invalid_deployments(),
          dict(CHASSIS, chassis={"wheels": CHASSIS["chassis"]["wheels"]}, remote={"swa": 16}),
@@ -41,6 +47,36 @@ for bad in (None, [], {}, dict(MINIMAL, project_name=".."), dict(MINIMAL, module
 runner = """
 const {manifest,cases}=JSON.parse(require("fs").readFileSync(0,"utf8"));
 const api=require("./engine.js")(manifest);
+// 直接调用配置面板绑定的事件，检查分组、单项和周期都能写回配置。
+const assert=require("node:assert/strict");
+const src=require("node:fs").readFileSync("../static/deployment.js","utf8");
+const cfg=require("../examples/RC_Chassis.json");
+const nodes={}, $=id=>nodes[id]??={querySelector:()=>null};
+function choose(k,on) {
+  cfg.modules=on?[...new Set([...cfg.modules,k])]:cfg.modules.filter(m=>m!==k);
+}
+const ui=Function("manifest","cfg","$","choose","change","esc",
+  src+"\\nreturn {wireVofa,renderVofa}")(manifest,cfg,$,choose,()=>{},String);
+ui.wireVofa();
+ui.renderVofa();
+assert(!$("enableVofa").disabled && $("vofaOptions").hidden);
+const toggle=checked=>$("enableVofa").onchange({target:{checked}});
+const click=dataset=>$("vofaOptions").onclick({target:{closest:()=>({dataset})}});
+toggle(true);
+assert(api.validate(cfg).ok && cfg.usb_vofa.channels.length===22);
+click({only:"2"});
+assert.deepEqual(cfg.usb_vofa.channels,["wheel_1","wheel_2","wheel_3","wheel_4"]);
+$("vofaGroups").onchange({target:{dataset:{signal:"vx"},checked:true}});
+$("vofaPeriod").onchange({target:{value:"20"}});
+assert.deepEqual(api.validate(cfg).config.usb_vofa,
+  {channels:["vx","wheel_1","wheel_2","wheel_3","wheel_4"],period_ms:20});
+assert($("vofaSummary").textContent.includes("50 Hz") && $("vofaGroups").innerHTML.includes("CH4"));
+click({signals:"clear"});
+assert(!api.validate(cfg).ok);
+click({signals:"all"});
+assert(api.validate(cfg).ok && cfg.usb_vofa.channels.length===22);
+toggle(false);
+assert(!cfg.usb_vofa && !cfg.modules.includes("usb_vofa") && api.validate(cfg).ok);
 process.stdout.write(JSON.stringify(cases.map(item=>{
   const report=api.validate(item);
   return [report,report.ok ? api.render(item) : null];

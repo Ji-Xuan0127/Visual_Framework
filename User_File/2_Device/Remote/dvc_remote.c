@@ -47,7 +47,7 @@ bool remote_read(const remote_config_t *cfg, const sbus_t *sbus, uint32_t now_ms
     float mag = sqrtf(dx * dx + dy * dy);
     if (mag >= cfg->dead_zone) {
         /* 原车的平移限幅放在底盘逆解中，保留两轴的比例。 */
-#if APP_USE_CODEX_REVISE
+#if APP_CHASSIS_DEFAULT
         float scale = cfg->stick_range;
 #else
         float scale = fmaxf(mag, cfg->stick_range);
@@ -57,7 +57,7 @@ bool remote_read(const remote_config_t *cfg, const sbus_t *sbus, uint32_t now_ms
     }
     /* 右 Y 直接指定目标航向，不按持杆时间累加。 */
     float offset = (out->right_y - cfg->right_y_mid) * cfg->right_y_dir;
-#if APP_USE_CODEX_REVISE
+#if APP_CHASSIS_DEFAULT
     /* 原车右 Y 没有摇杆死区，航向误差死区由外环处理。 */
     out->heading_rad = offset / 4.3139f * (3.14159265359f / 180.0f);
 #else
@@ -68,7 +68,7 @@ bool remote_read(const remote_config_t *cfg, const sbus_t *sbus, uint32_t now_ms
     out->neutral = mag < cfg->dead_zone && fabsf(offset) < cfg->dead_zone;
     int enable = (out->swa - cfg->switch_mid) * cfg->swa_dir;
     out->enabled = enable > 0;
-#if APP_USE_CODEX_REVISE
+#if APP_CHASSIS_DEFAULT
     out->released = !out->enabled;
 #else
     out->released = enable < 0;

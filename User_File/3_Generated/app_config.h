@@ -18,11 +18,11 @@
 #define APP_USE_UART7 0
 #define APP_USE_UART10 0
 #define APP_USE_USB 0
+#define APP_USE_USB_VOFA 0
 #define APP_USE_SBUS 0
 #define APP_USE_REMOTE 0
 #define APP_USE_HWT101CT 0
 #define APP_USE_CHASSIS 0
-#define APP_USE_CODEX_REVISE 0
 #define APP_USE_PLOTTER 1
 #define APP_USE_POWERMETER 1
 #define APP_USE_BMI088 0
@@ -34,6 +34,7 @@
 #define APP_USE_DM_GROUP 0
 #define APP_USE_HT 0
 #define APP_USE_DSP 1
+#define APP_CHASSIS_DEFAULT 0
 
 /* 位序分别与 can_bus_t、serial_port_t 保持一致。 */
 #define APP_CAN_MASK 0u

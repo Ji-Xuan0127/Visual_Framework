@@ -2,6 +2,9 @@
 #include "app_config.h"
 #include "drv_serial.h"
 #include "tsk_motor.h"
+{% if 'usb_vofa' in enabled %}
+#include "tsk_usb_vofa.h"
+{% endif %}
 {% if 'remote' in enabled %}
 #include "dvc_remote.h"
 #ifndef REMOTE_FIXED_Y
@@ -11,8 +14,10 @@
 {% if 'chassis' in enabled %}
 #include "chassis.h"
 {% endif %}
-{% if 'codex_revise' in enabled %}
-#include "chassis_revise.h"
+{% if config.get('chassis', {}).get('profile') == 'default' %}
+#if CHASSIS_CONTROL_VERSION != 1
+#error "Export a full project for the default chassis controller"
+#endif
 {% endif %}
 
 #if DM02_CONFIG_VERSION != APP_CONFIG_VERSION
@@ -21,6 +26,15 @@
 #if DM02_PURE_BSP_VERSION != 1
 #error "Export a full Pure C project before applying incremental updates"
 #endif
+{% if 'usb_vofa' in enabled %}
+
+/* USB JustFloat 通道按原车顺序紧凑排列。 */
+const vofa_signal_t usb_vofa_channels[APP_VOFA_COUNT] = {
+{% for name in config.usb_vofa.channels %}
+    VOFA_SIG_{{ name | upper }}, /* CH{{ loop.index0 }} */
+{% endfor %}
+};
+{% endif %}
 
 {% macro pid(m, p='') -%}
 { .kp = {{ m[p+'kp'] | cf }}, .ki = {{ m[p+'ki'] | cf }}, .kd = {{ m[p+'kd'] | cf }},

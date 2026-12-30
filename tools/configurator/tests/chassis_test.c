@@ -25,7 +25,7 @@ static bool busy, bus_off;
 
 uint32_t timestamp_ms(void) { return now; }
 void board_init(void) {}
-#if APP_USE_CODEX_REVISE
+#if APP_CHASSIS_DEFAULT
 static bool power_5v;
 void bsp_power_init(bool a, bool b, bool c)
 {
@@ -170,7 +170,7 @@ static void check_stop(void)
 
 static void test_right_stick(void)
 {
-#if APP_USE_CODEX_REVISE
+#if APP_CHASSIS_DEFAULT
     /* 旧车只看 SWA 边沿。右 Y 在 15 刻度以内仍直接指定航向。 */
     assert(power_5v && sent > 0 && !memcmp(last.data, (uint8_t[8]){0}, 8));
     sticks(true, 730, 2047, 0, 2047, 0);
@@ -298,7 +298,7 @@ static void test_remote(void)
     NEAR(rc.x, 12.0f/730);
     NEAR(rc.y, 12.0f/730);
     NEAR(rc.heading_rad, 247.0f/247.168263f);
-#if APP_USE_CODEX_REVISE
+#if APP_CHASSIS_DEFAULT
     s.channels[6] = 1024;
     assert(remote_read(&remote_config, &s, now, &rc) && rc.released && !rc.enabled);
 #else
@@ -361,7 +361,7 @@ int main(void)
     check_stop();
     remote_frame(false, 0, 0);
     poll_ms(1);
-#if !APP_USE_CODEX_REVISE
+#if !APP_CHASSIS_DEFAULT
     remote_frame(true, 200, 0); /* 未回中，回中后也不能自动解锁 */
     poll_ms(1);
     remote_frame(true, 0, 0);
@@ -372,14 +372,14 @@ int main(void)
     test_right_stick();
     run();
     for (unsigned flag = 4; flag <= 8; flag *= 2) {
-#if APP_USE_CODEX_REVISE
+#if APP_CHASSIS_DEFAULT
         if (flag == 4) continue; /* 原车丢帧等待 100 ms，失控立即停。 */
 #endif
         remote_frame(true, 0, flag);
         remote_frame(true, 0, 0); /* 同批好帧不掩盖失联 */
         poll_ms(1);
         check_stop();
-#if APP_USE_CODEX_REVISE
+#if APP_CHASSIS_DEFAULT
         assert(!Task_Status()->remote_online);
 #endif
         assert(!memcmp(last.data, (uint8_t[8]){0}, 8));

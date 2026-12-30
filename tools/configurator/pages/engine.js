@@ -100,8 +100,12 @@ function createPages(manifest) {
     const spec=manifest.deployment[key], values={};
     const legacy=key==="remote"?manifest.deployment.legacy_remote:{};
     const fields={...spec,...legacy};
-    if (!obj(raw) || Object.keys(raw).some(k=>!own(fields,k) && !(key==="chassis" && k==="wheels")))
+    if (!obj(raw) || Object.keys(raw).some(k=>!own(fields,k) && !(key==="chassis" && ["wheels","profile"].includes(k))))
       fail("请检查配置字段");
+    if (key==="chassis" && own(raw,"profile")) {
+      if (!["default","custom"].includes(raw.profile)) fail("底盘模式须为 default 或 custom");
+      values.profile=raw.profile;
+    }
     for (const [k,f] of Object.entries(fields)) {
       if (own(legacy,k) && !own(raw,k)) continue;
       const v=own(raw,k)?raw[k]:f.default;
@@ -143,7 +147,7 @@ function createPages(manifest) {
     const result={ok:false,errors,frames,enabled:[],added:[]};
     const legacy=input?.schema_version===1;
     if (!obj(input) || (!legacy && input.schema_version!==manifest.schema_version) ||
-        Object.keys(input).some(k=>!["schema_version","project_name","modules","motors","remote","chassis"].includes(k)))
+        Object.keys(input).some(k=>!["schema_version","project_name","modules","motors","remote","chassis","usb_vofa"].includes(k)))
       errors.push("配置文件格式或版本不正确");
     const {project_name,modules:requested,motors:instances}=input||{};
     if (!match(manifest.project.pattern,project_name) || reserved.test(project_name))
@@ -205,7 +209,7 @@ function createPages(manifest) {
         } catch (err) { errors.push(modules[k].label+" · "+err.message); }
       } else if (own(input,k)) errors.push("请启用 "+modules[k].label+" 或移除对应配置");
     }
-    if (enabled.has("codex_revise") && !errors.length) {
+    if (setup.chassis?.profile==="default" && !errors.length) {
       const spec=manifest.deployment;
       if (["chassis","remote"].some(key=>!setup[key] ||
           Object.entries(spec[key]).some(([k,f])=>setup[key][k]!==f.default))) {
@@ -221,6 +225,25 @@ function createPages(manifest) {
         }
       }
     }
+    if (enabled.has("usb_vofa")) {
+      const raw=own(input,"usb_vofa")?input.usb_vofa:{}, spec=manifest.usb_vofa;
+      if (!obj(raw) || Object.keys(raw).some(k=>!["period_ms","channels"].includes(k))) {
+        errors.push("请检查 USB VOFA 配置字段");
+      } else {
+        const period_ms=own(raw,"period_ms")?raw.period_ms:spec.default_period_ms;
+        const selected=raw.channels;
+        if (!spec.periods_ms.includes(period_ms)) errors.push("请选择有效的 VOFA 发送周期");
+        else if (!Array.isArray(selected) || !selected.length || selected.some(k=>typeof k!=="string"))
+          errors.push("请至少选择一个 VOFA 信号");
+        else {
+          const channels=spec.groups.filter(g=>g.source==="heading"?setup.chassis?.heading:setup[g.source])
+            .flatMap(g=>Object.keys(g.signals)).filter(k=>selected.includes(k));
+          if (channels.length!==selected.length)
+            errors.push("VOFA 信号重复、未知或缺少对应的遥控器、底盘或航向反馈");
+          else setup.usb_vofa={period_ms,channels};
+        }
+      }
+    } else if (own(input,"usb_vofa")) errors.push("请启用 USB VOFA 或移除对应配置");
     for (const k of enabled) {
       if (modules[k].available===false) errors.push(modules[k].reason);
       for (const dep of modules[k].depends) enabled.add(dep);
@@ -255,7 +278,10 @@ function createPages(manifest) {
     const header=[
       "/* 自动生成，修改工程根目录的 project_config.json 后请重新生成。 */",
       "#ifndef DM02_APP_CONFIG_H","#define DM02_APP_CONFIG_H","#define APP_CONFIG_VERSION "+config.schema_version,"",
-      ...all.map(k=>"#define APP_USE_"+k.toUpperCase()+" "+Number(use(k))),"",
+      ...all.map(k=>"#define APP_USE_"+k.toUpperCase()+" "+Number(use(k))),
+      "#define APP_CHASSIS_DEFAULT "+Number(config.chassis?.profile==="default"),
+      ...(use("usb_vofa")?["#define APP_VOFA_PERIOD_MS "+config.usb_vofa.period_ms+"u",
+        "#define APP_VOFA_COUNT "+config.usb_vofa.channels.length+"u"]:[]),"",
       "/* 位序分别与 can_bus_t、serial_port_t 保持一致。 */",
       "#define APP_CAN_MASK "+mask(s=>s.bus?1<<manifest.buses.indexOf(s.bus):0)+"u",
       "#define APP_SERIAL_MASK "+mask(s=>s.port?1<<s.index:0)+"u",
@@ -267,15 +293,21 @@ function createPages(manifest) {
     const code=[
       "/* 自动生成。此处只分配静态实例，不会在上电时解锁或发送控制指令。 */",
       '#include "app_config.h"','#include "drv_serial.h"','#include "tsk_motor.h"',
+      ...(use("usb_vofa")?['#include "tsk_usb_vofa.h"']:[]),
       ...(use("remote")?['#include "dvc_remote.h"','#ifndef REMOTE_FIXED_Y',
         '#error "Export a full project for right-Y heading control"','#endif']:[]),
       ...(use("chassis")?['#include "chassis.h"']:[]),
-      ...(use("codex_revise")?['#include "chassis_revise.h"']:[]),"",
+      ...(config.chassis?.profile==="default"?["#if CHASSIS_CONTROL_VERSION != 1",
+        '#error "Export a full project for the default chassis controller"',"#endif"]:[]),"",
       "#if DM02_CONFIG_VERSION != APP_CONFIG_VERSION",
       '#error "Use a matching firmware base for output-shaft rad/s"',
       "#endif","#if DM02_PURE_BSP_VERSION != 1",
       '#error "Export a full Pure C project before applying incremental updates"',
-      "#endif",""
+      "#endif","",
+      ...(use("usb_vofa")?["/* USB JustFloat 通道按原车顺序紧凑排列。 */",
+        "const vofa_signal_t usb_vofa_channels[APP_VOFA_COUNT] = {",
+        ...config.usb_vofa.channels.map((k,i)=>"    VOFA_SIG_"+k.toUpperCase()+", /* CH"+i+" */"),
+        "};",""]:[])
     ];
     const cf=n=>(n!==0 && Math.abs(n)<0.0001 ? n.toExponential().replace(/e-(\d)$/,"e-0$1") :
       Number.isInteger(n)?n+".0":String(n))+"f";

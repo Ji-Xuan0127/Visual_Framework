@@ -2,7 +2,7 @@
 
 适用 **DM-MC-Board02 / STM32H723VGT6**。C11、STM32CubeH7 V1.13.1、Cortex-M7 硬浮点。外部晶振 24 MHz，系统时钟 480 MHz。工程保留 `Visual_Framework.ioc`，可在 CLion 或命令行用 CMake 构建。
 
-根工程按 [yssickjgd 的 dm02_test_pure](https://github.com/yssickjgd/damiao_mc02_bsp/tree/30ff2965d55afbcad500027b0e1e5031ea6f93b8/dm02_test_pure) 改写为 C11。默认选择 **Pure 纯净版**，电机实例为零。CubeMX 初始化后启动定时器、时间戳和看门狗。`Task_UserInit()` 返回后蜂鸣器以 2 kHz 短鸣 100 ms，随后自动关闭。两路 24 V、一路 5 V、舵机 PWM 和 IMU 加热默认关闭。只有显式配置后才启动总线收发、BMI088 或 Flash 探测。启动不会擦写 Flash，也不会解锁电机。外部供电的执行器仍要有独立急停和通信超时保护。
+根工程按 [yssickjgd 的 dm02_test_pure](https://github.com/yssickjgd/damiao_mc02_bsp/tree/30ff2965d55afbcad500027b0e1e5031ea6f93b8/dm02_test_pure) 改写为 C11。默认选择 **Pure 纯净版**，电机实例为零。CubeMX 初始化后启动定时器、时间戳和看门狗。`Task_UserInit()` 返回后蜂鸣器以 2 kHz 短鸣 100 ms，随后自动关闭。默认的 `Task_UserInit()` 开启两路 24 V 和一路 5 V，舵机 PWM 和 IMU 加热默认关闭。只有显式配置后才启动总线收发、BMI088 或 Flash 探测。启动不会擦写 Flash，也不会解锁电机。外部供电的执行器仍要有独立急停和通信超时保护。
 
 ## 从 Pure 开始
 
@@ -12,7 +12,7 @@
 
 ## 快速部署四轮全向底盘
 
-1. 选择 **新建 → 四轮底盘**，或在空工程勾选 **四轮全向底盘**。默认使用 Codex_Revise 的 CAN1、M3508 / C620 编号 1～4 和遥控参数。原车模式仅开启板载 5 V，两路 24 V 关闭。
+1. 选择 **新建 → 四轮底盘**，或在空工程勾选 **四轮全向底盘**。默认使用 CAN1、M3508 / C620 编号 1～4 和原车遥控参数。上电前请核对 `Task_UserInit()` 中的三路供电设置。
 2. 原车使用 353.88 mm 旋转力臂、76 mm 轮半径、45 rad/s 轮速上限和 3.42 m/s 平移上限。若硬件不同或需降低限幅，请先切换自定义底盘，单独设置供电、轮序、几何和 PID。
 3. FS-i6X 接 UART5，HWT101CT 接 UART7。左杆平移，**右 Y 指定目标航向，右 X 和 SWB 无功能**。右 Y 回中时底盘会转回上电后首次有效的航向。
 4. **架空四轮，准备独立急停，关闭 SWA，摇杆回中后再上电。** 确认遥控、航向和四轮反馈在线后再打开 SWA。原车模式不检查摇杆是否回中，使能时即响应杆位。失控恢复后先关再开 SWA。
@@ -24,6 +24,24 @@
 ```sh
 python tools/configurator/generator.py generate tools/configurator/examples/RC_Chassis.json /tmp/exports
 ```
+
+## USB · VOFA+ 波形
+
+1. 新建四轮底盘，或单独启用 FS-i6X 遥控器。在 **USB · VOFA+** 勾选 **输出波形**，配置器会自动启用 USB CDC 和绘图驱动。默认每 5 ms 发一帧，可选 5、10、20、50、100 ms。
+2. 点击 **只看这组** 或逐项勾选。页面按原车顺序从 CH0 连续编号。例如只选四轮，CH0～CH3 对应轮 1～4。再勾选 X、Y，CH0、CH1 对应 X、Y，四轮移到 CH2～CH5。
+3. 生成、编译并烧录后，用数据线连接板载 USB，在 VOFA+ 选择对应的虚拟串口和 **JustFloat**。更改信号或周期需要重新生成、编译和烧录。旧工程首次使用请完整导出到新目录，再迁移手写任务。
+
+全选时与 `RC_Chassis_11.2` 的 `Vofa_Send_Data()` 顺序一致。
+
+| 通道 | 信号 | 单位 |
+| --- | --- | --- |
+| CH0～9 | 右 X、左 Y、右 Y、左 X、VRA、VRB、SWA、SWB、SWC、SWD | SBUS 原始刻度 |
+| CH10～13 | 限幅后的 X、Y、旋转、平移合速度指令 | m/s、m/s、rad/s、m/s |
+| CH14～17 | 轮 1～4 的电机输出轴实测角速度 | rad/s |
+| CH18～19 | 相对上电零位的当前航向、目标航向 | ° |
+| CH20～21 | 航向外环角速度给定、陀螺仪 Z 轴角速度 | rad/s |
+
+航向组需要启用 HWT101CT。电机离线时对应轮速显示 0。波形输出期间暂停 USB 的 `?` 文本查询，USB 忙时跳过本帧。采样逻辑在 [tsk_usb_vofa.c](User_File/4_Task/tsk_usb_vofa.c)，通道表由配置器写入 `User_File/3_Generated/app_generated.c`。
 
 ## 角度与角速度单位
 
@@ -110,7 +128,7 @@ TIM5 提供 `timestamp_us()` 和 `timestamp_ms()`，跨小时连续计时。CAN 
 | --- | --- |
 | USART1 / UART7 / USART10 | 115200 8N1。USART2 / USART3 为 1 Mbit/s RS485，硬件 DE |
 | UART5 | PD2，100000 8E2，只接收 SBUS。注意信号只应反相一次 |
-| USB CDC | PA11 / PA12，全速模式。发送 ASCII `?` 查询运行时间、外设、毫伏值及电机在线状态，不接收运动命令 |
+| USB CDC | PA11 / PA12，全速模式。关闭 VOFA+ 输出时可发送 ASCII `?` 查询运行时间、外设、毫伏值及电机在线状态，不接收运动命令 |
 | SPI2 / SPI6 / OCTOSPI2 | BMI088 六轴及温度 / WS2812 / W25Q64JV 8 MiB |
 | TIM1 / TIM2 / TIM12 | 舵机 0~3 依次为 PE13、PE9、PA2、PA0，调用 `board_init()` 后为 50 Hz。PB15 为蜂鸣器 |
 | GPIO / ADC1 | PC14、PC13、PC15 控制 24V_0、24V_1、5V。PA15 为按键，PC4 为 11 倍分压采样，PB1 加热默认关闭 |

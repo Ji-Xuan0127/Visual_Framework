@@ -6,6 +6,11 @@
 {% for key in modules %}
 #define APP_USE_{{ key | upper }} {{ 1 if key in enabled else 0 }}
 {% endfor %}
+#define APP_CHASSIS_DEFAULT {{ 1 if config.get('chassis', {}).get('profile') == 'default' else 0 }}
+{% if 'usb_vofa' in enabled %}
+#define APP_VOFA_PERIOD_MS {{ config.usb_vofa.period_ms }}u
+#define APP_VOFA_COUNT {{ config.usb_vofa.channels | length }}u
+{% endif %}
 
 /* 位序分别与 can_bus_t、serial_port_t 保持一致。 */
 #define APP_CAN_MASK {{ can_mask }}u

@@ -7,6 +7,9 @@
 #include "drv_wdg.h"
 #include "sys_timestamp.h"
 #include "tsk_motor.h"
+#if APP_USE_USB_VOFA
+#include "tsk_usb_vofa.h"
+#endif
 #if APP_USE_BMI088
 #include "bsp_bmi088_heater.h"
 #endif
@@ -18,7 +21,7 @@
 /* 下面的设备操作只在主循环执行。接收、控制和诊断共享同一份状态，
  * 定时中断只通知节拍，避免同时修改电机状态、阻塞通信或在中断中喂狗。 */
 static task_status_t status;
-#if APP_USE_CODEX_REVISE
+#if APP_CHASSIS_DEFAULT
 static bool failsafe_pending;
 #endif
 static uint32_t last_slow;
@@ -38,7 +41,7 @@ const task_status_t *Task_Status(void)
 void Task_BackgroundInit(void)
 {
     board_init();
-#if APP_USE_CODEX_REVISE
+#if APP_CHASSIS_DEFAULT
     /* 原车接收机和 HWT101CT 使用板载 5 V，电调单独供电。 */
     bsp_power_init(false, false, true);
 #endif
@@ -124,7 +127,7 @@ static void receive_remote(uint32_t now)
 #if APP_USE_CHASSIS
         /* 同一批字节中随后出现好帧，也不能掩盖失控。 */
         if (!status.remote.valid) {
-#if APP_USE_CODEX_REVISE
+#if APP_CHASSIS_DEFAULT
             if (!status.remote.used && status.remote.failsafe) {
                 failsafe_pending = true;
             }
@@ -180,7 +183,7 @@ static void receive_heading(uint32_t now)
 }
 #endif
 
-#if APP_USE_USB
+#if APP_USE_USB && !APP_USE_USB_VOFA
 /* USB 虚拟串口发送一个 ? 可读状态。只响应查询，不接受解锁或运动命令。
  * 如需把 USB 交给上位机协议，替换此函数即可。 */
 static void usb_diagnostics(uint32_t now)
@@ -228,7 +231,7 @@ static void control_1ms(uint32_t now)
      * 遥控失联、开关关闭或机构越限时应调用 motor_stop，不能自动恢复。 */
 #if APP_MOTOR_COUNT
 #if APP_USE_CHASSIS
-#if APP_USE_CODEX_REVISE
+#if APP_CHASSIS_DEFAULT
     /* 与原车 Remote_Read 一样，失控事件必须让控制任务看到至少一拍离线。
      * 后续好帧仍保留，下个节拍重新判断 SWA，不会因同批的关闭帧提前解锁。 */
     status.remote_online = remote_read(&remote_config, &status.remote, now, &status.controller)
@@ -291,6 +294,10 @@ static void run_periodic(uint32_t ticks_1ms, uint32_t now)
     last_control_ms = now;
 #endif
     control_1ms(now);
+#if APP_USE_USB_VOFA
+    /* 使用本拍控制结果。USB 忙时跳帧，不能等待上位机或补发历史数据。 */
+    usb_vofa_tick(ticks_1ms, now);
+#endif
 
 #if APP_USE_BMI088
     if (now - last_heater >= 128u) {
@@ -329,7 +336,7 @@ void Task_BackgroundPoll(uint32_t ticks_1ms)
 #if APP_USE_BMI088
     receive_imu(now);
 #endif
-#if APP_USE_USB
+#if APP_USE_USB && !APP_USE_USB_VOFA
     usb_diagnostics(now);
 #endif
 }

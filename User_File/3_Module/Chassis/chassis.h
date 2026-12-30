@@ -6,6 +6,14 @@
 #include <stdint.h>
 
 #define CHASSIS_WHEELS 4
+#define CHASSIS_CONTROL_VERSION 1
+
+#if APP_CHASSIS_DEFAULT
+#include "alg_pid.h"
+
+/* 默认四轮底盘每 1 ms 调用一次。速度单位为 rad/s，失败时整组停机。 */
+bool chassis_wheel_current(alg_pid_t *pid, float target, float measured, int32_t *raw);
+#endif
 
 typedef struct {
     motor_axis_t axis;

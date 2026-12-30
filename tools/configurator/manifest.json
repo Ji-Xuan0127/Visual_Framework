@@ -120,7 +120,12 @@
       "files": [],
       "port": "SERIAL_USB",
       "index": 6,
-      "hint": "USB 状态查询"
+      "hint": "USB 虚拟串口"
+    },
+    "usb_vofa": {
+      "label": "USB · VOFA+",
+      "depends": ["usb", "plotter"],
+      "files": ["4_Task/tsk_usb_vofa.c", "4_Task/tsk_usb_vofa.h"]
     },
     "sbus": {
       "label": "SBUS 遥控",
@@ -142,11 +147,6 @@
       "depends": ["remote", "can"],
       "files": ["3_Module/Chassis/chassis.c", "3_Module/Chassis/chassis.h",
                 "4_Task/tsk_chassis_action.c", "4_Task/tsk_chassis_action.h"]
-    },
-    "codex_revise": {
-      "label": "RC_Chassis_11.2 · Codex_Revise",
-      "depends": ["chassis", "hwt101ct"],
-      "files": ["3_Module/Chassis/chassis_revise.c", "3_Module/Chassis/chassis_revise.h"]
     },
     "plotter": {
       "label": "Serialplot / VOFA+",
@@ -247,6 +247,22 @@
     "max_motors": 64
   },
   "buses": ["CAN_BUS_1", "CAN_BUS_2", "CAN_BUS_3"],
+  "usb_vofa": {
+    "default_period_ms": 5,
+    "periods_ms": [5, 10, 20, 50, 100],
+    "groups": [
+      {"source":"remote", "label":"遥控器原始值", "unit":"SBUS 刻度",
+       "signals":{"right_x":"右 X", "left_y":"左 Y", "right_y":"右 Y", "left_x":"左 X",
+                  "vra":"VRA", "vrb":"VRB", "swa":"SWA", "swb":"SWB", "swc":"SWC", "swd":"SWD"}},
+      {"source":"chassis", "label":"底盘目标速度", "unit":"限幅后",
+       "signals":{"vx":"X · m/s", "vy":"Y · m/s", "w":"旋转 · rad/s", "speed":"合速度 · m/s"}},
+      {"source":"chassis", "label":"四轮实测转速", "unit":"输出轴 rad/s",
+       "signals":{"wheel_1":"轮 1", "wheel_2":"轮 2", "wheel_3":"轮 3", "wheel_4":"轮 4"}},
+      {"source":"heading", "label":"航向双环", "unit":"HWT101CT",
+       "signals":{"yaw":"当前航向 · °", "target_yaw":"目标航向 · °",
+                  "omega_ref":"外环给定 · rad/s", "gyro_z":"陀螺 Z · rad/s"}}
+    ]
+  },
   "deployment": {
     "remote": {
       "right_x": {"label":"右 X · 未分配", "type":"channel", "default":1},

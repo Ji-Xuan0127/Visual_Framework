@@ -50,8 +50,17 @@ MULTI = dict(schema_version=2, project_name="Chassis", modules=["can1", "can2", 
 ])
 
 
-REVISE = gen.read_config(gen.HERE / "examples/RC_Chassis.json")
-CHASSIS = dict(REVISE, modules=["can1", "chassis"])
+DEFAULT_CHASSIS = gen.read_config(gen.HERE / "examples/RC_Chassis.json")
+VOFA_KEYS = "right_x left_y right_y left_x vra vrb swa swb swc swd vx vy w speed wheel_1 wheel_2 wheel_3 wheel_4 yaw target_yaw omega_ref gyro_z".split()
+
+
+def with_vofa(cfg, channels=VOFA_KEYS, period=5):
+    return dict(cfg, modules=[*cfg["modules"], "usb_vofa"],
+                usb_vofa=dict(period_ms=period, channels=channels))
+
+
+CHASSIS = copy.deepcopy(DEFAULT_CHASSIS)
+del CHASSIS["chassis"]["profile"]  # 兼容没有模式字段的自定义底盘
 LEGACY_REMOTE = dict(CHASSIS, remote=dict(CHASSIS["remote"], right_x_mid=1025,
                                           right_x_dir=-1, swb_dir=-1))
 
@@ -95,6 +104,7 @@ def invalid_deployments():
         ("chassis", dict(wheel_max_rad_s=0)), ("chassis", dict(heading=1)),
         ("chassis", dict(wheels=[])), ("chassis", dict(wheels=[{"axis": "wheel_1"}]*4)),
         ("chassis", dict(wheels=[None]*4)), ("chassis", dict(typo="1")),
+        ("chassis", dict(profile="unknown")), ("chassis", dict(profile=True)),
     ):
         cfg = copy.deepcopy(CHASSIS)
         cfg[key].update(changes)
@@ -118,6 +128,26 @@ def hashes(root):
 
 
 class Rules(unittest.TestCase):
+    def test_usb_vofa(self):
+        cfg = with_vofa(DEFAULT_CHASSIS, list(reversed(VOFA_KEYS)))
+        report = validate(cfg)
+        self.assertTrue(report["ok"], report["errors"])
+        self.assertTrue({"usb","serial","plotter"} <= set(report["enabled"]))
+        self.assertEqual(report["config"]["usb_vofa"]["channels"], VOFA_KEYS)
+        subset = with_vofa(DEFAULT_CHASSIS, ["wheel_4", "left_y", "vx"], 10)
+        code = gen.render(subset)[gen.GENERATED / "app_generated.c"]
+        for i, name in enumerate(("LEFT_Y", "VX", "WHEEL_4")):
+            self.assertIn(f"VOFA_SIG_{name}, /* CH{i} */".encode(), code)
+        self.assertNotIn(b"VOFA_SIG_WHEEL_1", code)
+        for bad in ([], ["vx","vx"], ["missing"], [None], "vx"):
+            self.assertFalse(validate(with_vofa(cfg, bad))["ok"])
+        for bad in (0, 6, True, None):
+            self.assertFalse(validate(with_vofa(cfg, ["vx"], bad))["ok"])
+        self.assertFalse(validate(with_vofa(direct_drive(), ["yaw"]))["ok"])
+        self.assertFalse(validate(with_vofa(PURE, ["vx"]))["ok"])
+        self.assertFalse(validate(dict(DEFAULT_CHASSIS, usb_vofa=cfg["usb_vofa"]))["ok"])
+        self.assertTrue(validate(with_vofa(dict(MINIMAL, modules=["remote"]), ["swa"]))["ok"])
+
     def test_groups_and_auto_dependencies(self):
         report = validate(MULTI)
         self.assertTrue(report["ok"], report["errors"])
@@ -147,9 +177,13 @@ class Rules(unittest.TestCase):
         self.assertFalse(validate(dict(converted, schema_version=1))["ok"])
 
     def test_deployment(self):
-        self.assertTrue(validate(REVISE)["ok"])
+        self.assertTrue(validate(DEFAULT_CHASSIS)["ok"])
+        header = gen.GENERATED / "app_config.h"
+        self.assertIn(b"#define APP_CHASSIS_DEFAULT 1", gen.render(DEFAULT_CHASSIS)[header])
+        for cfg in (CHASSIS, dict(CHASSIS, chassis=dict(CHASSIS["chassis"], profile="custom"))):
+            self.assertIn(b"#define APP_CHASSIS_DEFAULT 0", gen.render(cfg)[header])
         for change in ({"limit": 2.7266213}, {"ki": 0}, {"id": 5}):
-            wrong = copy.deepcopy(REVISE)
+            wrong = copy.deepcopy(DEFAULT_CHASSIS)
             wrong["motors"][0].update(change)
             self.assertFalse(validate(wrong)["ok"])
         report = validate(CHASSIS)
@@ -312,6 +346,14 @@ class Export(unittest.TestCase):
             gen.generate(CHASSIS, target, update=True, revision=gen.load_project(target)["revision"])
         self.assertEqual(before, hashes(target))
 
+    def test_legacy_chassis_base(self):
+        target = self.create(CHASSIS)
+        (target / "User_File/3_Module/Chassis/chassis.h").write_text("/* legacy */", encoding="utf-8")
+        before = hashes(target)
+        with self.assertRaisesRegex(gen.ConfigError, "默认底盘速度环"):
+            gen.generate(DEFAULT_CHASSIS, target, update=True, revision=gen.load_project(target)["revision"])
+        self.assertEqual(before, hashes(target))
+
     def test_bad_export_does_not_write(self):
         self.cfg["motors"][1]["id"] = 1
         with self.assertRaises(gen.ConfigError):
@@ -462,7 +504,11 @@ class Export(unittest.TestCase):
     def test_arm_chassis(self):
         target = self.create(CHASSIS)
         before = hashes(target / gen.TASK)
-        for cfg, preset in [(REVISE, "Debug"), (CHASSIS, "Release"), (direct_drive(), "Debug"),
+        remote = dict(MINIMAL, project_name="RC_Chassis", modules=["remote"])
+        for cfg, preset in [(DEFAULT_CHASSIS, "Debug"), (with_vofa(DEFAULT_CHASSIS), "Debug"),
+                            (with_vofa(CHASSIS, ["vx","vy","wheel_2","yaw"], 10), "Release"),
+                            (CHASSIS, "Release"), (with_vofa(direct_drive(), ["speed","wheel_1"]), "Debug"),
+                            (direct_drive(), "Debug"), (with_vofa(remote, ["swa"]), "Debug"),
                             (dict(MINIMAL, project_name="RC_Chassis", modules=["remote"]), "Debug")]:
             loaded = gen.load_project(target)
             result = gen.generate(cfg, target, update=True, revision=loaded["revision"])
@@ -473,6 +519,7 @@ class Export(unittest.TestCase):
             self.assertNotIn("warning:", build["log"].lower())
             commands = (target / "build" / preset / "compile_commands.json").read_text(encoding="utf-8")
             self.assertIn("dvc_remote.c", commands)
+            self.assertEqual("tsk_usb_vofa.c" in commands, "usb_vofa" in cfg)
             self.assertEqual("tsk_chassis_action.c" in commands, "chassis" in cfg)
             self.assertEqual("dvc_hwt101ct.c" in commands, cfg.get("chassis", {}).get("heading", False))
 
@@ -535,12 +582,12 @@ class Export(unittest.TestCase):
 
     @unittest.skipUnless(HOST, "加 --host 从 DMA 接收中断到四轮 CAN 合帧验证 Pure 集成")
     def test_host_pure_drive(self):
-        for cfg in (CHASSIS, dict(REVISE, project_name="Revise")):
+        for cfg in (CHASSIS, with_vofa(dict(DEFAULT_CHASSIS, project_name="DefaultChassis"))):
             self.run_pure_hal(dict(cfg, modules=[*cfg["modules"], "pure", "bmi088", "w25q64", "usb"]))
 
     @unittest.skipUnless(HOST, "加 --host 模拟底盘主循环")
     def test_host_chassis(self):
-        for cfg in (CHASSIS, dict(REVISE, project_name="Revise"), dict(direct_drive(), project_name="Translation"),
+        for cfg in (CHASSIS, dict(DEFAULT_CHASSIS, project_name="DefaultChassis"), dict(direct_drive(), project_name="Translation"),
                     dict(direct_drive(), project_name="Monitor", modules=["can1", "chassis", "hwt101ct"]),
                     mixed_drive()):
             mixed = cfg["project_name"] == "Mixed"

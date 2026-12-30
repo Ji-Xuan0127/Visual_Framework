@@ -106,6 +106,24 @@ summary::marker {color:#77909c}
 .rail i.on {background:currentColor}
 .rail span {font:11px var(--mono)}
 #deploy {margin-bottom:22px}
+#vofa {margin-bottom:14px}
+#vofa .panel-title {padding-block:11px}
+#vofa .panel-title h2 {margin-right:auto}
+#vofa .check {font-weight:600}
+#vofaHint {padding:0 18px 13px;margin:0}
+#vofaOptions summary {color:var(--accent)}
+#vofaOptions .row {gap:6px}
+#vofaOptions button {font-size:12px;min-height:30px;padding:4px 9px}
+#vofaPeriod {width:auto;padding:5px 7px;font:12px var(--mono)}
+.signal-group {padding-top:12px}
+.signal-group h3 {color:var(--ink);margin:0}
+.signal-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,148px),1fr));gap:6px;margin-top:6px}
+.signal {border:1px solid var(--line);border-radius:7px;padding:8px;display:flex;align-items:center;gap:6px;font-size:12px}
+.signal b {font:600 11px var(--mono);margin-left:auto;color:var(--accent)}
+.signal:has(input:checked) {background:var(--tint);border-color:#a7d6c8}
+.signal:has(input:focus-visible) {outline:2px solid var(--accent)}
+.signal-group.unavailable {color:var(--warn)}
+#vofaSummary {font:600 12px var(--mono);color:var(--accent)}
 #deploy .panel-title {flex-wrap:wrap}
 #deploy .panel-title h2 {margin-right:auto}
 #deploy .section {padding-block:15px}
@@ -258,6 +276,7 @@ pre {font:13px/1.55 var(--mono);background:#11262e;color:#d4eee9;padding:16px;bo
 <symbol id="board" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3M9 12l2 2 4-5"/></symbol>
 <symbol id="folder" viewBox="0 0 24 24"><path d="M3 19V5a1 1 0 0 1 1-1h6l2 3h7a1 1 0 0 1 1 1v2M3 19l3-9h16l-3 10H4z"/></symbol>
 <symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+<symbol id="wave" viewBox="0 0 24 24"><path d="M2 12h4l3-9 5 18 3-9h5"/></symbol>
 <symbol id="sliders" viewBox="0 0 24 24"><path d="M3 6h4m4 0h10M3 18h10m4 0h4M3 12h10m4 0h4"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="15" cy="18" r="2"/></symbol>
 <symbol id="motor" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="12" r="3.5"/><path d="M12 5v1m0 12v1M5 12h1m12 0h1M7 7l.7.7m8.6 8.6.7.7M7 17l.7-.7m8.6-8.6L17 7"/></symbol>
 <symbol id="chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
@@ -288,6 +307,25 @@ pre {font:13px/1.55 var(--mono);background:#11262e;color:#d4eee9;padding:16px;bo
   <div class="panel-title row"><svg><use href="#sliders"/></svg><h2>硬件模块</h2></div>
  </aside>
  <section id="work">
+  <section class="panel" id="vofa">
+   <div class="panel-title row wrap">
+    <svg><use href="#wave"/></svg><h2>USB · VOFA+</h2>
+    <span id="vofaSummary" aria-live="polite"></span>
+    <label class="check"><input type="checkbox" id="enableVofa">输出波形</label>
+   </div>
+   <p class="hint" id="vofaHint"></p>
+   <details class="section" id="vofaOptions" hidden>
+    <summary>选择信号与发送周期</summary>
+    <div class="row wrap" style="margin-top:12px">
+     <select id="vofaPeriod" aria-label="VOFA 发送周期"></select>
+     <span class="fill"></span>
+     <button data-signals="all">全选可用</button>
+     <button data-signals="clear">清空</button>
+    </div>
+    <div id="vofaGroups"></div>
+    <p class="hint">选择 JustFloat，通道从 CH0 连续编号。更改后需重新生成、编译并烧录。输出期间暂停 USB 的 ? 文本查询。</p>
+   </details>
+  </section>
   <section class="panel" id="deploy">
    <div class="panel-title row">
     <svg><use href="#sliders"/></svg><h2>底盘与遥控器</h2>
@@ -482,7 +520,8 @@ function syncModules() {
     const auto=report?.added.includes(k);
     input.checked=!!auto || cfg.modules.includes(k);
     // 串口父开关可一键关闭全部端口，其余自动依赖随使用者移除。
-    const locked=(cfg.remote && ["sbus","uart5","serial"].includes(k)) ||
+    const locked=(cfg.usb_vofa && ["serial","usb","plotter"].includes(k)) ||
+      (cfg.remote && ["sbus","uart5","serial"].includes(k)) ||
       ((cfg.chassis?.heading || cfg.modules.includes("hwt101ct")) && ["serial","uart7"].includes(k));
     input.disabled=!!locked || spec.available===false || (auto && k!=="serial" && k!=="uart5");
     const tag=input.parentElement.querySelector("small");
@@ -572,7 +611,7 @@ function renderMotors() {
     </article>`;
   }).join("") || `<div class="blank">${icon("motor")}<p>${filter?busKey(filter).toUpperCase():"当前工程"} 暂无电机</p>
       <button data-action="add">添加电机</button></div>`;
-  if (cfg.modules.includes("codex_revise")) {
+  if (cfg.chassis?.profile==="default") {
     for (const card of $("motors").querySelectorAll("[data-i]")) {
       const motor=cfg.motors[Number(card.dataset.i)];
       if (cfg.chassis.wheels.some(w=>w.axis===motor.name)) {
@@ -838,6 +877,7 @@ async function init() {
   if(!manifest.example_config) $("example").textContent="示例配置缺失或无效";
   renderModules();
   wireDeployment();
+  wireVofa();
   $("newBus").innerHTML=manifest.buses.map(b=>`<option value="${b}">${busKey(b).toUpperCase()}</option>`).join("");
   $("driveBus").innerHTML=$("newBus").innerHTML;
   $("add").onclick=openAdd;
