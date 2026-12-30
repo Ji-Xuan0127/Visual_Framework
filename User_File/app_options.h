@@ -37,6 +37,7 @@
 #define APP_USE_SBUS 0
 #define APP_USE_REMOTE 0
 #define APP_USE_CHASSIS 0
+#define APP_USE_CODEX_REVISE 0
 #define APP_USE_HWT101CT 0
 #define APP_USE_W25Q64 0
 #define APP_USE_BMI088 0

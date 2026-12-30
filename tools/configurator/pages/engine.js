@@ -205,6 +205,22 @@ function createPages(manifest) {
         } catch (err) { errors.push(modules[k].label+" · "+err.message); }
       } else if (own(input,k)) errors.push("请启用 "+modules[k].label+" 或移除对应配置");
     }
+    if (enabled.has("codex_revise") && !errors.length) {
+      const spec=manifest.deployment;
+      if (["chassis","remote"].some(key=>!setup[key] ||
+          Object.entries(spec[key]).some(([k,f])=>setup[key][k]!==f.default))) {
+        errors.push("默认底盘需要原车底盘和遥控参数，调整参数请切换自定义底盘");
+      } else {
+        for (const [index,wheel] of setup.chassis.wheels.entries()) {
+          const m=motors.find(m=>m.name===wheel.axis), id=index+1;
+          const expected={...spec.wheel_motor,bus:"CAN_BUS_1",id,gear_ratio:drivers.dji.ratios.DJI_M3508};
+          if (wheel.direction!==1 || Object.entries(expected).some(([k,v])=>m[k]!==v)) {
+            errors.push("默认底盘的轮 "+id+" 需要 CAN1 #"+id+" 和原车 M3508 参数，调整参数请切换自定义底盘");
+            break;
+          }
+        }
+      }
+    }
     for (const k of enabled) {
       if (modules[k].available===false) errors.push(modules[k].reason);
       for (const dep of modules[k].depends) enabled.add(dep);
@@ -253,7 +269,8 @@ function createPages(manifest) {
       '#include "app_config.h"','#include "drv_serial.h"','#include "tsk_motor.h"',
       ...(use("remote")?['#include "dvc_remote.h"','#ifndef REMOTE_FIXED_Y',
         '#error "Export a full project for right-Y heading control"','#endif']:[]),
-      ...(use("chassis")?['#include "chassis.h"']:[]),"",
+      ...(use("chassis")?['#include "chassis.h"']:[]),
+      ...(use("codex_revise")?['#include "chassis_revise.h"']:[]),"",
       "#if DM02_CONFIG_VERSION != APP_CONFIG_VERSION",
       '#error "Use a matching firmware base for output-shaft rad/s"',
       "#endif","#if DM02_PURE_BSP_VERSION != 1",

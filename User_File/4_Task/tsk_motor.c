@@ -1,6 +1,9 @@
 #include "tsk_motor.h"
 
 #if APP_MOTOR_COUNT
+#if APP_USE_CODEX_REVISE
+#include "chassis_revise.h"
+#endif
 #include <math.h>
 #include <stddef.h>
 
@@ -17,6 +20,15 @@ typedef struct {
 } axis_state_t;
 
 static axis_state_t state[AXIS_COUNT];
+
+#if APP_USE_CODEX_REVISE
+static bool is_revise_wheel(motor_axis_t axis)
+{
+    /* 同一总线的 GM6020 也可能属于第 1 组，必须按实际发送帧区分。 */
+    return (unsigned)axis < AXIS_COUNT && motor_configs[axis].kind == MOTOR_DJI &&
+           motor_configs[axis].bus == CAN_BUS_1 && motor_configs[axis].tx_id == 0x200u;
+}
+#endif
 
 const motor_feedback_t *motor_feedback_at(motor_axis_t axis)
 {
@@ -90,6 +102,12 @@ void motor_stop(motor_axis_t axis)
     s->target = 0.0f;
     s->last_raw = 0;
     s->stops_left = STOP_REPEATS;
+#if APP_USE_CODEX_REVISE
+    /* 原车组在失能时每拍发零，无需重复计数阻挡下一次 SWA 使能。 */
+    if (is_revise_wheel(axis)) {
+        s->stops_left = 0;
+    }
+#endif
 #if APP_DJI_PID
     if (motor_configs[axis].speed_pid) {
         alg_pid_reset(motor_configs[axis].speed_pid);
@@ -352,12 +370,34 @@ static void tick_group(const motor_group_t *group, uint32_t now_ms)
 {
     int32_t raw[4] = {0};
     bool pending = false;
+#if APP_USE_CODEX_REVISE
+    const bool wheels = is_revise_wheel(group->axes[0]);
+    pending = wheels;
+#endif
     for (unsigned slot = 0; slot < 4; ++slot) {
         motor_axis_t axis = group->axes[slot];
         if (axis == AXIS_COUNT) {
             continue;
         }
         axis_state_t *s = &state[axis];
+#if APP_USE_CODEX_REVISE
+        if (wheels) {
+            /* 整帧在同一个控制周期内产生，任一轮异常时四轮一起清零。 */
+            if (!s->armed || !s->has_target ||
+                !chassis_revise_current(motor_configs[axis].speed_pid, s->target,
+                                        s->fb.dji.velocity_rad_s, &raw[slot])) {
+                for (unsigned j = 0; j < 4; ++j) {
+                    motor_axis_t other = group->axes[j];
+                    if (motor_armed(other)) motor_stop(other);
+                    raw[j] = 0;
+                }
+                break;
+            }
+            s->control_ms = now_ms;
+            s->last_raw = raw[slot];
+            continue;
+        }
+#endif
         if (s->armed && s->has_target) {
             if (now_ms != s->control_ms) {
                 if (!calculate_slot(axis, now_ms, &s->last_raw)) {

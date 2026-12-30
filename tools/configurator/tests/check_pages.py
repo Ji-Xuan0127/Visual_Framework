@@ -6,9 +6,12 @@ from pathlib import Path
 
 from test_configurator import (CHASSIS, DRIVERS, LEGACY_REMOTE, MINIMAL, MULTI, PURE, PURE_HAL, direct_drive, gen,
                                invalid_deployments, mixed_drive, motor, pure_mixed_drive, validate)
+from test_configurator import REVISE
 from validation import MANIFEST
 
 cases = [gen.read_config(gen.ROOT / gen.CONFIG), MINIMAL, MULTI, CHASSIS, direct_drive(), mixed_drive(),
+         REVISE, dict(REVISE, remote={"swa": 8}), dict(REVISE, motors=list(reversed(REVISE["motors"]))),
+         dict(REVISE, motors=[dict(m, limit=2.7266213) for m in REVISE["motors"]]),
          PURE, PURE_HAL, gen.example_config(), pure_mixed_drive(), dict(CHASSIS, modules=["pure", "can1", "chassis"]),
          LEGACY_REMOTE, *invalid_deployments(),
          dict(CHASSIS, chassis={"wheels": CHASSIS["chassis"]["wheels"]}, remote={"swa": 16}),

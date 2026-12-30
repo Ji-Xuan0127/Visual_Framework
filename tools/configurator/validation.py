@@ -219,6 +219,21 @@ def _deployment(key, raw, motors):
     return values
 
 
+def _check_revise(setup, motors):
+    """原车模式固定硬件和参数，避免四轮误用单轴默认限幅。"""
+    spec = MANIFEST["deployment"]
+    for key in ("chassis", "remote"):
+        if key not in setup or any(setup[key][k] != f["default"] for k, f in spec[key].items()):
+            raise ValueError("默认底盘需要原车底盘和遥控参数，调整参数请切换自定义底盘")
+    by_name = {m["name"]: m for m in motors}
+    for i, wheel in enumerate(setup["chassis"]["wheels"], 1):
+        motor = by_name[wheel["axis"]]
+        expected = dict(spec["wheel_motor"], bus="CAN_BUS_1", id=i,
+                        gear_ratio=DRIVERS["dji"]["ratios"]["DJI_M3508"])
+        if wheel["direction"] != 1 or any(motor.get(k) != v for k, v in expected.items()):
+            raise ValueError(f"默认底盘的轮 {i} 需要 CAN1 #{i} 和原车 M3508 参数，调整参数请切换自定义底盘")
+
+
 def validate(config):
     errors, frames, groups, used, seen = [], [], {}, {}, set()
     result = {"ok": False, "errors": errors, "frames": frames, "enabled": [], "added": []}
@@ -289,6 +304,12 @@ def validate(config):
                 errors.append(f'{MODULES[key]["label"]} · {exc}')
         elif key in config:
             errors.append(f'请启用 {MODULES[key]["label"]} 或移除对应配置')
+
+    if "codex_revise" in enabled and not errors:
+        try:
+            _check_revise(deployment, motors)
+        except ValueError as exc:
+            errors.append(str(exc))
 
     pending = list(enabled)
     while pending:

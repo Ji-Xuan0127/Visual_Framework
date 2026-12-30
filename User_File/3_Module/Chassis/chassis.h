@@ -36,6 +36,10 @@ extern const chassis_config_t chassis_config;
 bool chassis_solve(const chassis_config_t *cfg, chassis_speed_t speed,
                    float wheel_rad_s[CHASSIS_WHEELS]);
 
+/* 同时返回限幅后的底盘速度，便于遥测值与实际轮速目标对应。 */
+bool chassis_solve_motion(const chassis_config_t *cfg, chassis_speed_t *speed,
+                          float wheel_rad_s[CHASSIS_WHEELS]);
+
 /* 航向与陀螺仪采用 HWT 坐标系，正的底盘旋转使 HWT 航向减小。
  * 按给定的绝对航向走最短角差，输出限幅后的底盘角速度。 */
 bool chassis_heading_step(const chassis_config_t *cfg, chassis_heading_t *loop,

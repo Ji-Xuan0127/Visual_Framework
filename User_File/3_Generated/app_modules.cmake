@@ -44,6 +44,7 @@ set(APP_CATALOG_SOURCES
     "2_Device/Sbus/dvc_sbus.c"
     "2_Device/WIT_IMU/dvc_hwt101ct.c"
     "3_Module/Chassis/chassis.c"
+    "3_Module/Chassis/chassis_revise.c"
     "4_Task/tsk_chassis_action.c"
 )
 set(APP_ENABLED_SOURCES

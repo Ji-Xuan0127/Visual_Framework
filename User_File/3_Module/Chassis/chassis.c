@@ -15,13 +15,19 @@ static float limit(float x, float max)
 bool chassis_solve(const chassis_config_t *cfg, chassis_speed_t speed,
                    float wheel_rad_s[CHASSIS_WHEELS])
 {
-    if (!wheel_rad_s) {
+    return chassis_solve_motion(cfg, &speed, wheel_rad_s);
+}
+
+bool chassis_solve_motion(const chassis_config_t *cfg, chassis_speed_t *speed,
+                          float wheel_rad_s[CHASSIS_WHEELS])
+{
+    if (!wheel_rad_s || !speed) {
         return false;
     }
     memset(wheel_rad_s, 0, CHASSIS_WHEELS * sizeof(float));
-    float x = speed.vx_m_s, y = speed.vy_m_s;
+    float x = speed->vx_m_s, y = speed->vy_m_s;
     float norm = sqrtf(x * x + y * y);
-    if (!cfg || !isfinite(norm) || !isfinite(speed.w_rad_s) ||
+    if (!cfg || !isfinite(norm) || !isfinite(speed->w_rad_s) ||
         !isfinite(cfg->wheel_distance_mm) || cfg->wheel_distance_mm <= 0 ||
         !isfinite(cfg->wheel_radius_mm) || cfg->wheel_radius_mm <= 0 ||
         !isfinite(cfg->v_max_m_s) || cfg->v_max_m_s <= 0 ||
@@ -35,8 +41,15 @@ bool chassis_solve(const chassis_config_t *cfg, chassis_speed_t speed,
     }
 
     const float c = 0.70710678f;
-    float spin = limit(speed.w_rad_s, cfg->w_max_rad_s) * (cfg->wheel_distance_mm * 0.001f);
+    float w = limit(speed->w_rad_s, cfg->w_max_rad_s);
+#if APP_USE_CODEX_REVISE
+    /* 原车按米写入常量。353.88f 再除以 1000 会多一次单精度舍入。 */
+    float spin = w * (cfg->wheel_distance_mm == 353.88f ? 0.35388f : cfg->wheel_distance_mm / 1000.0f);
+    float radius = cfg->wheel_radius_mm / 1000.0f;
+#else
+    float spin = w * (cfg->wheel_distance_mm * 0.001f);
     float radius = cfg->wheel_radius_mm * 0.001f;
+#endif
     float wheel[CHASSIS_WHEELS] = {
         ( c * x + c * y + spin) / radius,
         (-c * x + c * y + spin) / radius,
@@ -51,10 +64,17 @@ bool chassis_solve(const chassis_config_t *cfg, chassis_speed_t speed,
         peak = fmaxf(peak, fabsf(wheel[i]));
     }
     float scale = peak > cfg->wheel_max_rad_s ? cfg->wheel_max_rad_s / peak : 1.0f;
+    *speed = (chassis_speed_t){x * scale, y * scale, w * scale};
     for (unsigned i = 0; i < CHASSIS_WHEELS; ++i) {
         wheel_rad_s[i] = limit(wheel[i] * scale, cfg->wheel_max_rad_s);
     }
     return true;
+}
+
+static float wrap_angle(float rad)
+{
+    float angle = remainderf(rad, TAU);
+    return angle >= TAU * 0.5f ? angle - TAU : angle;
 }
 
 bool chassis_heading_step(const chassis_config_t *cfg, chassis_heading_t *loop,
@@ -72,13 +92,21 @@ bool chassis_heading_step(const chassis_config_t *cfg, chassis_heading_t *loop,
         return false;
     }
     float max = cfg->w_max_rad_s;
-    loop->target_rad = remainderf(target_rad, TAU);
-    float error = remainderf(yaw_rad - loop->target_rad, TAU);
+    loop->target_rad = wrap_angle(target_rad);
+    float error = wrap_angle(yaw_rad - loop->target_rad);
     if (!isfinite(error)) {
         return false;
     }
     /* 原双环 Ki、Kd 均为零。沿用外环死区扣除、内外环限幅和负向 Z 轴。 */
+#if APP_USE_CODEX_REVISE
+    /* 复现 ChassisHeading 设置目标值、再由 Class_PID 减去实测值的顺序。 */
+    const float angle_target = -yaw_rad + error;
+    error = angle_target - (-yaw_rad);
+    if (fabsf(error) < cfg->angle_dead_rad) error = 0.0f;
+    else if (fabsf(error) > cfg->angle_dead_rad) error -= copysignf(cfg->angle_dead_rad, error);
+#else
     error -= limit(error, cfg->angle_dead_rad);
+#endif
     loop->reference_rad_s = limit(cfg->angle_kp * error, max);
     float correction = limit(cfg->gyro_kp * (loop->reference_rad_s + gyro_z_rad_s), max);
     *w_rad_s = limit(loop->reference_rad_s + correction, max);

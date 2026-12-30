@@ -18,6 +18,9 @@
 /* 下面的设备操作只在主循环执行。接收、控制和诊断共享同一份状态，
  * 定时中断只通知节拍，避免同时修改电机状态、阻塞通信或在中断中喂狗。 */
 static task_status_t status;
+#if APP_USE_CODEX_REVISE
+static bool failsafe_pending;
+#endif
 static uint32_t last_slow;
 #if APP_USE_SBUS || APP_USE_HWT101CT
 static uint32_t last_control_ms;
@@ -35,6 +38,10 @@ const task_status_t *Task_Status(void)
 void Task_BackgroundInit(void)
 {
     board_init();
+#if APP_USE_CODEX_REVISE
+    /* 原车接收机和 HWT101CT 使用板载 5 V，电调单独供电。 */
+    bsp_power_init(false, false, true);
+#endif
     /* 先做带上电等待的器件检测，再开始接收。探测失败不阻断其他模块。 */
 #if APP_USE_W25Q64
     status.flash_ready = w25q64_init();
@@ -115,8 +122,13 @@ static void receive_remote(uint32_t now)
 #endif
         }
 #if APP_USE_CHASSIS
-        /* 同一批字节中随后出现好帧，也不能掩盖丢帧或失控。 */
+        /* 同一批字节中随后出现好帧，也不能掩盖失控。 */
         if (!status.remote.valid) {
+#if APP_USE_CODEX_REVISE
+            if (!status.remote.used && status.remote.failsafe) {
+                failsafe_pending = true;
+            }
+#endif
             chassis_stop();
         }
 #endif
@@ -216,6 +228,13 @@ static void control_1ms(uint32_t now)
      * 遥控失联、开关关闭或机构越限时应调用 motor_stop，不能自动恢复。 */
 #if APP_MOTOR_COUNT
 #if APP_USE_CHASSIS
+#if APP_USE_CODEX_REVISE
+    /* 与原车 Remote_Read 一样，失控事件必须让控制任务看到至少一拍离线。
+     * 后续好帧仍保留，下个节拍重新判断 SWA，不会因同批的关闭帧提前解锁。 */
+    status.remote_online = remote_read(&remote_config, &status.remote, now, &status.controller)
+                        && !failsafe_pending;
+    failsafe_pending = false;
+#endif
     chassis_tick(now);
 #endif
     motor_tick(now);

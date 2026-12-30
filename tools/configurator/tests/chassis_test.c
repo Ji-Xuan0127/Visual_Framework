@@ -25,6 +25,14 @@ static bool busy, bus_off;
 
 uint32_t timestamp_ms(void) { return now; }
 void board_init(void) {}
+#if APP_USE_CODEX_REVISE
+static bool power_5v;
+void bsp_power_init(bool a, bool b, bool c)
+{
+    assert(!a && !b && c);
+    power_5v = c;
+}
+#endif
 bool board_key_pressed(void) { return false; }
 bool board_battery_read(float *v) { *v = 24; return true; }
 bool serial_init(void) { return true; }
@@ -111,7 +119,7 @@ static void test_heading(void)
         if (i == 11) assert(!hwt101ct_online(&imu, now));
         hwt101ct_feed(&imu, p[i], now);
     }
-    assert(hwt101ct_online(&imu, now+49) && !hwt101ct_online(&imu, now+50));
+    assert(hwt101ct_online(&imu, now+HWT_TIMEOUT_MS-1) && !hwt101ct_online(&imu, now+HWT_TIMEOUT_MS));
     NEAR(imu.yaw_rad, PI/2);
     NEAR(imu.gyro_z_rad_s, -8.726646f);
     p[10] ^= 1;
@@ -162,6 +170,33 @@ static void check_stop(void)
 
 static void test_right_stick(void)
 {
+#if APP_USE_CODEX_REVISE
+    /* 旧车只看 SWA 边沿。右 Y 在 15 刻度以内仍直接指定航向。 */
+    assert(power_5v && sent > 0 && !memcmp(last.data, (uint8_t[8]){0}, 8));
+    sticks(true, 730, 2047, 0, 2047, 0);
+    poll_ms(1);
+    const chassis_status_t *s = chassis_status();
+    assert(s->running);
+    for (unsigned i=0; i<4; ++i) {
+        int sign = i<2 ? 1 : -1;
+        NEAR(s->wheel_rad_s[i], sign * 3.42f * 0.70710678f / 0.076f);
+        assert((int16_t)(last.data[2*i]<<8 | last.data[2*i+1]) == sign * 5461);
+    }
+    uint32_t good = Task_Status()->remote.last_good_ms;
+    remote_frame(true, 0, 4);
+    poll_ms(1);
+    assert(s->running && Task_Status()->remote.last_good_ms == good);
+    for (int i=0; i<2; ++i) {
+        sticks(true, 0, i ? 0 : 2047, 12, i ? 0 : 2047, 0);
+        poll_ms(1);
+        NEAR(s->heading.target_rad, 12.0f / 4.3139f * PI / 180.0f);
+        assert(s->command.w_rad_s < 0);
+    }
+    remote_frame(false, 0, 0);
+    poll_ms(1);
+    check_stop();
+    assert(!memcmp(last.data, (uint8_t[8]){0}, 8));
+#else
     /* 右 X 打满、SWB 任意档都不应阻止解锁。右 Y 只在定角时要求回中。 */
     sticks(false, 0, 0, 0, 2047, 0);
     poll_ms(1);
@@ -221,6 +256,7 @@ static void test_right_stick(void)
     remote_frame(false, 0, 0);
     poll_ms(1);
     check_stop();
+#endif
 }
 
 static void run(void)
@@ -262,6 +298,10 @@ static void test_remote(void)
     NEAR(rc.x, 12.0f/730);
     NEAR(rc.y, 12.0f/730);
     NEAR(rc.heading_rad, 247.0f/247.168263f);
+#if APP_USE_CODEX_REVISE
+    s.channels[6] = 1024;
+    assert(remote_read(&remote_config, &s, now, &rc) && rc.released && !rc.enabled);
+#else
     remote_config_t custom = remote_config;
     custom.swa = 16;
     custom.swa_dir = -1;
@@ -277,6 +317,7 @@ static void test_remote(void)
     NEAR(rc.heading_rad, 0.0f);
     custom.swa = 0;
     assert(!remote_read(&custom, &s, now, &rc));
+#endif
 }
 
 static void test_geometry(void)
@@ -320,19 +361,27 @@ int main(void)
     check_stop();
     remote_frame(false, 0, 0);
     poll_ms(1);
+#if !APP_USE_CODEX_REVISE
     remote_frame(true, 200, 0); /* 未回中，回中后也不能自动解锁 */
     poll_ms(1);
     remote_frame(true, 0, 0);
     poll_ms(1);
     check_stop();
     assert(sent == 0);
+#endif
     test_right_stick();
     run();
     for (unsigned flag = 4; flag <= 8; flag *= 2) {
+#if APP_USE_CODEX_REVISE
+        if (flag == 4) continue; /* 原车丢帧等待 100 ms，失控立即停。 */
+#endif
         remote_frame(true, 0, flag);
         remote_frame(true, 0, 0); /* 同批好帧不掩盖失联 */
         poll_ms(1);
         check_stop();
+#if APP_USE_CODEX_REVISE
+        assert(!Task_Status()->remote_online);
+#endif
         assert(!memcmp(last.data, (uint8_t[8]){0}, 8));
         run();
     }
@@ -374,7 +423,7 @@ int main(void)
         sticks(true, 0, 0, 124, 2047, 0);
         poll_ms(1);
         imu_mask = mask;
-        for (unsigned i=1; i<50; ++i) poll_ms(1);
+        for (unsigned i=1; i<HWT_TIMEOUT_MS; ++i) poll_ms(1);
         assert(chassis_status()->running && Task_Status()->heading_online);
         poll_ms(1);
         assert(!Task_Status()->heading_online);

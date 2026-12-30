@@ -11,6 +11,9 @@
 {% if 'chassis' in enabled %}
 #include "chassis.h"
 {% endif %}
+{% if 'codex_revise' in enabled %}
+#include "chassis_revise.h"
+{% endif %}
 
 #if DM02_CONFIG_VERSION != APP_CONFIG_VERSION
 #error "Use a matching firmware base for output-shaft rad/s"

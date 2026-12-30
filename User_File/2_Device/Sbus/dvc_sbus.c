@@ -1,4 +1,7 @@
 #include "dvc_sbus.h"
+#ifdef DM02_GENERATED
+#include "app_config.h"
+#endif
 
 #include <string.h>
 
@@ -47,8 +50,8 @@ bool sbus_feed(sbus_t *s, uint8_t byte, uint32_t now_ms)
     }
 
     uint8_t flags = s->bytes[23];
-    s->valid = false;
     if (s->bytes[24] != SBUS_END || (flags & 0xF0u) != 0) {
+        s->valid = false;
         /* 数据区也可能出现 0x0F。仅在校验失败时才回退，保留下一候选帧头及其后缀。 */
         unsigned start = 1;
         while (start < sizeof(s->bytes) && s->bytes[start] != SBUS_START) {
@@ -62,7 +65,15 @@ bool sbus_feed(sbus_t *s, uint8_t byte, uint32_t now_ms)
     s->used = 0;
     s->frame_lost = (flags & 0x04u) != 0;
     s->failsafe = (flags & 0x08u) != 0;
-    if (s->frame_lost || s->failsafe) {
+    if (s->failsafe) {
+        s->valid = false;
+        return false;
+    }
+    if (s->frame_lost) {
+#if !APP_USE_CODEX_REVISE
+        s->valid = false;
+#endif
+        /* Codex_Revise 丢帧沿用上次有效值，绝不延长 100 ms 时限。 */
         return false;
     }
     unpack_channels(s);

@@ -2,6 +2,9 @@
  * 4_Task/tsk_chassis_action.cpp。原 Remote_callback 的 11 位解包由 dvc_sbus 完成，
  * 不再启动第二套 UART5 DMA。保留原功能顺序、圆形死区和左右杆方向。 */
 #include "dvc_remote.h"
+#ifdef DM02_GENERATED
+#include "app_config.h"
+#endif
 
 #include <math.h>
 
@@ -43,18 +46,32 @@ bool remote_read(const remote_config_t *cfg, const sbus_t *sbus, uint32_t now_ms
     float dy = (out->left_y - cfg->left_y_mid) * cfg->left_y_dir;
     float mag = sqrtf(dx * dx + dy * dy);
     if (mag >= cfg->dead_zone) {
+        /* 原车的平移限幅放在底盘逆解中，保留两轴的比例。 */
+#if APP_USE_CODEX_REVISE
+        float scale = cfg->stick_range;
+#else
         float scale = fmaxf(mag, cfg->stick_range);
+#endif
         out->x = dx / scale;
         out->y = dy / scale;
     }
-    /* 原车固定角度分支，比例已换成刻度/rad。回中死区内指向软件零位。 */
+    /* 右 Y 直接指定目标航向，不按持杆时间累加。 */
     float offset = (out->right_y - cfg->right_y_mid) * cfg->right_y_dir;
+#if APP_USE_CODEX_REVISE
+    /* 原车右 Y 没有摇杆死区，航向误差死区由外环处理。 */
+    out->heading_rad = offset / 4.3139f * (3.14159265359f / 180.0f);
+#else
     if (fabsf(offset) >= cfg->dead_zone) {
         out->heading_rad = offset / cfg->angle_scale;
     }
+#endif
     out->neutral = mag < cfg->dead_zone && fabsf(offset) < cfg->dead_zone;
     int enable = (out->swa - cfg->switch_mid) * cfg->swa_dir;
     out->enabled = enable > 0;
+#if APP_USE_CODEX_REVISE
+    out->released = !out->enabled;
+#else
     out->released = enable < 0;
+#endif
     return true;
 }

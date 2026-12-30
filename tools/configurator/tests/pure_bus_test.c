@@ -345,9 +345,10 @@ void test_drive_bus(void)
     const uint8_t stop[8] = {0};
     const chassis_status_t *s = chassis_status();
     /* 注册手写监听不能重启 DMA 或抢走遥控器数据。 */
-    assert(UART_Init(&huart5, on_uart) && starts == 1 && !sent);
+    assert(UART_Init(&huart5, on_uart) && starts == 1 && sent == APP_USE_CODEX_REVISE);
     drive_tick(true, 0, false, 0);
-    assert(Task_Status()->heading_online && Task_Status()->remote_online && !s->armed && !sent);
+    assert(Task_Status()->heading_online && Task_Status()->remote_online && !s->armed);
+    assert(sent == 2 * APP_USE_CODEX_REVISE && !memcmp(wheel_frame, stop, 8));
     drive_tick(false, 0, false, 0);
     drive_tick(true, 0, true, 0);
     assert(s->running && s->command.w_rad_s == 0 && !memcmp(wheel_frame, stop, 8));

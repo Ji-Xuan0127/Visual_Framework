@@ -41,7 +41,7 @@ void Task1ms_Callback(void)
 
 CMake 自动收集 `User_File` 非生成目录中的额外 `.c` 和头文件目录。保留 [tsk_config_and_callback.c](4_Task/tsk_config_and_callback.c) 的弱定义，在自己的文件实现所需的同名函数。每个强定义只保留一份。
 
-- `Task_Init()` 先建立 TIM5 时基，依次启动 TIM4、TIM5、TIM6、TIM7、TIM8，再初始化已选择的前台设备，最后执行一次 `Task_UserInit()`。完成前 `init_finished` 为假，用户收包回调尚未开放。初始化代码须有超时。
+- `Task_Init()` 先建立 TIM5 时基，依次启动 TIM4、TIM5、TIM6、TIM7、TIM8，再初始化已选择的前台设备，执行一次 `Task_UserInit()`，返回后蜂鸣器以 2 kHz 短鸣 100 ms 并自动关闭。完成前 `init_finished` 为假，用户收包回调尚未开放。初始化代码须有超时。
 - `Task_Loop()` 先运行已启用的前台任务，再调用 `Task_UserLoop()`。解析协议、计算姿态、收发电机目标、执行较长操作都放在这里。
 - TIM4、TIM8、TIM7、TIM6、TIM5 分别触发 `Task10us_Callback`、`Task125us_Callback`、`Task1ms_Callback`、`Task1s_Callback` 和 `Task3600s_Callback`。GPIO 事件转交 `Task_GPIO_EXTI_Callback(pin)`。在中断里避免延时、打印、阻塞读写和矩阵运算。
 - 纯净入口按 Pure 在 TIM7 每 1 ms 喂 IWDG。启用前台设备后改为前台每 100 ms 喂狗，使主循环卡死时仍能复位。完全手写的电机控制任务也应有独立超时停机保护。

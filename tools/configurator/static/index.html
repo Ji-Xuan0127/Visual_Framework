@@ -299,6 +299,7 @@ pre {font:13px/1.55 var(--mono);background:#11262e;color:#d4eee9;padding:16px;bo
      <label class="check"><input type="checkbox" id="enableRemote">FS-i6X 遥控器</label>
     </div>
     <p class="hint" id="deployHint">添加四台 M3508 并自动绑定轮位，或勾选底盘使用已有速度轴。</p>
+    <button id="customizeChassis" hidden>切换自定义底盘</button>
    </div>
    <div class="section" id="driveSetup" hidden></div>
    <div class="section" id="remoteSetup" hidden></div>
@@ -571,6 +572,14 @@ function renderMotors() {
     </article>`;
   }).join("") || `<div class="blank">${icon("motor")}<p>${filter?busKey(filter).toUpperCase():"当前工程"} 暂无电机</p>
       <button data-action="add">添加电机</button></div>`;
+  if (cfg.modules.includes("codex_revise")) {
+    for (const card of $("motors").querySelectorAll("[data-i]")) {
+      const motor=cfg.motors[Number(card.dataset.i)];
+      if (cfg.chassis.wheels.some(w=>w.axis===motor.name)) {
+        for (const node of card.querySelectorAll('input,select,[data-action="remove"]')) node.disabled=true;
+      }
+    }
+  }
   addresses();
 }
 function addresses() {

@@ -20,7 +20,7 @@ typedef struct {
     uint16_t right_x, left_y, right_y, left_x, vra, vrb, swa, swb, swc, swd;
     float x, y;              /* 左杆平移向量，归一化到单位圆 */
     float heading_rad;       /* 右 Y 指定的相对航向，回中为 0 rad */
-    bool enabled, released;  /* SWA 恰好在阈值时两者均为 false */
+    bool enabled, released;  /* 原车模式把 SWA 等于阈值视为关闭 */
     bool neutral;            /* 左杆和右 Y 均在死区内 */
 } remote_control_t;
 

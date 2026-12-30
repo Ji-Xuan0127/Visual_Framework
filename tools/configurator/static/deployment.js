@@ -45,13 +45,16 @@ function wheelSummary() {
 
 function renderDeployment() {
   const c=cfg.chassis, r=cfg.remote;
+  const original=cfg.modules.includes("codex_revise");
+  $("customizeChassis").hidden=!original;
   $("quickAdd").hidden=!!c?.wheels.some(w=>w.axis);
   $("enableChassis").checked=!!c;
   $("enableRemote").checked=!!r;
   $("enableRemote").disabled=!!c;
-  $("deployHint").textContent=c?
-    "填写轮心到旋转中心的距离。上电先关 SWA，摇杆回中后再切到使能档。关闭底盘会保留电机。":
-    "添加四台 M3508 并自动绑定轮位，或勾选底盘使用已有速度轴。";
+  $("deployHint").textContent=original?
+    "默认使用 CAN1 #1～4，上电开启板载 5 V。SWA 打开即响应摇杆，请先回中。切换自定义后需自行配置供电。":c?
+    "自定义底盘需自行配置供电。上电先关 SWA，摇杆回中后再切到使能档。关闭底盘会保留电机。":
+    "勾选底盘默认使用 CAN1 #1～4 的 M3508，或添加其他总线和编号的轮组。";
   const drive=$("driveSetup"), remote=$("remoteSetup");
   drive.hidden=!c;
   remote.hidden=!r;
@@ -89,7 +92,7 @@ function renderDeployment() {
         <p class="hint">正旋转时四轮同号。方向按实际安装选择，减速比在电机卡片内设置。</p>
       </div>
       <div class="advanced">${fields(["heading"])}
-       ${c.heading?`<p class="hint">右 Y 指定目标航向，回中转回上电零位。解锁前左杆和右 Y 都要回中。航向或角速度失联会停机。</p>
+       ${c.heading?`<p class="hint">右 Y 指定目标航向，回中转回上电零位。航向或角速度失联会停机。</p>
         <div class="fields">${fields(["angle_kp","gyro_kp","angle_dead_rad"])}</div>`:
         '<p class="hint">仅左杆控制平移，右 Y 不参与控制或解锁。需要定角时请接入 HWT101CT 并勾选上方选项。</p>'}
        <p class="hint">右 X 和 SWB 无功能。旧版工程请重新导出完整工程，增量包不更新底盘任务。</p>
@@ -112,7 +115,7 @@ function renderDeployment() {
   if (r) {
     const fields=keys=>keys.map(k=>setupField("remote",k)).join("");
     remote.innerHTML=`<details ${opened || !c?"open":""}><summary>FS-i6X · UART5 / SBUS · 通道与校准</summary>
-      <p class="hint">左杆控制平移，使用圆形死区。右 Y 在死区内输出 0 rad，超出后按偏移量换算目标角度。</p>
+      <p class="hint">左杆控制平移，使用圆形死区。${original?"右 Y 每度 4.3139 刻度，航向外环处理死区。":"右 Y 在死区内输出 0 rad，超出后按偏移量换算目标角度。"}</p>
       ${["left_x","left_y","right_y"].map(k=>`<div class="setup-row">${fields([k,k+"_mid",k+"_dir"])}</div>`).join("")}
       <div class="advanced">
        <div class="fields">${fields(["stick_range","angle_scale","dead_zone","timeout_ms"])}</div>
@@ -121,9 +124,29 @@ function renderDeployment() {
        <div class="fields">${fields(["right_x","swb","vra","vrb","swc","swd"])}</div>
       </div></details>`;
   } else remote.replaceChildren();
+  for (const node of $("deploy").querySelectorAll("#driveSetup input, #driveSetup select, #driveSetup button, #remoteSetup input, #remoteSetup select"))
+    node.disabled=original;
 }
 
-// 不改已有电机或静默挪动总线。先校验完整候选配置，冲突时保留当前工程。
+function matchesDefaults(obj,defaults) {
+  return Object.entries(defaults).every(([key,value])=>obj[key]===value);
+}
+
+// 只在创建底盘时判断默认配置，读取已有工程时不改动其模式、供电和校准值。
+function setChassisDefaults(next) {
+  const wheel=manifest.deployment.wheel_motor;
+  const original=matchesDefaults(next.remote,setupDefaults("remote")) &&
+    matchesDefaults(next.chassis,setupDefaults("chassis")) &&
+    next.chassis.wheels.every(({axis,direction},i)=>{
+      const m=next.motors.find(m=>m.name===axis);
+      return m && direction===1 && m.bus==="CAN_BUS_1" && Number(m.id)===i+1 &&
+        matchesDefaults(m,wheel) && m.gear_ratio===manifest.drivers.dji.ratios[wheel.model];
+    });
+  if (original) next.modules=[...new Set([...next.modules,"can1","codex_revise"])];
+  return next;
+}
+
+// 添加轮组时先校验完整候选配置，冲突时保留当前工程。
 function addWheelGroup(base,bus,first,heading=manifest.deployment.chassis.heading.default) {
   const next=clone(base);
   next.modules=[...new Set([...next.modules,busKey(bus),"chassis"])];
@@ -136,14 +159,37 @@ function addWheelGroup(base,bus,first,heading=manifest.deployment.chassis.headin
     next.motors.push(fillDefaults({...manifest.deployment.wheel_motor,bus,id:first+i,name}));
     next.chassis.wheels.push({axis:name,direction:1});
   }
-  return next;
+  return setChassisDefaults(next);
+}
+
+function enableDrive(base) {
+  if (!base.motors.length) return addWheelGroup(base,"CAN_BUS_1",1);
+  const next=clone(base);
+  next.modules=[...new Set([...next.modules,"chassis"])];
+  next.remote??=setupDefaults("remote");
+  const group=[1,2,3,4].map(id=>next.motors.find(m=>m.bus==="CAN_BUS_1" &&
+    m.driver==="dji" && m.model==="DJI_M3508" && m.mode==="speed" && Number(m.id)===id));
+  const complete=group.every(Boolean);
+  next.chassis={...setupDefaults("chassis"),wheels:group.map(m=>({axis:complete?m.name:"",direction:1}))};
+  if (!complete) return next;
+  // 手动新建的四台单轴电机仍是低速调试参数。仅整组未调参时换成底盘默认值。
+  const single=fillDefaults({driver:"dji",model:"DJI_M3508",mode:"speed"});
+  delete single.id;
+  if (group.every(m=>matchesDefaults(m,single))) {
+    for (const m of group) Object.assign(m,manifest.deployment.wheel_motor);
+  }
+  return setChassisDefaults(next);
 }
 
 function wireDeployment() {
   $("newChassis").onclick=()=>{
     $("newDialog").close();
     const base={schema_version:manifest.schema_version,project_name:"RC_Chassis",modules:[],motors:[]};
-    setProject(addWheelGroup(base,manifest.buses[0],1),manifest.default_directory);
+    setProject(addWheelGroup(base,"CAN_BUS_1",1),manifest.default_directory);
+  };
+  $("customizeChassis").onclick=()=>{
+    choose("codex_revise",false);
+    renderMotors();change(0);
   };
   $("quickAdd").onclick=()=>{
     $("driveBus").value=filter || manifest.buses[0];
@@ -168,15 +214,15 @@ function wireDeployment() {
     finally {dialog.inert=false;}
   };
   $("enableChassis").onchange=e=>{
-    choose("chassis",e.target.checked);
     if (e.target.checked) {
-      cfg.chassis={...setupDefaults("chassis"),wheels:Array.from({length:4},()=>({axis:"",direction:1}))};
-      cfg.remote??=setupDefaults("remote");
+      cfg=enableDrive(cfg);
     } else {
+      choose("chassis",false);
+      choose("codex_revise",false);
       delete cfg.chassis;
       if (!cfg.modules.includes("remote")) delete cfg.remote;
     }
-    renderDeployment();change(0);
+    renderMotors();change(0);
   };
   $("enableRemote").onchange=e=>{
     choose("remote",e.target.checked);

@@ -50,7 +50,8 @@ MULTI = dict(schema_version=2, project_name="Chassis", modules=["can1", "can2", 
 ])
 
 
-CHASSIS = gen.read_config(gen.HERE / "examples/RC_Chassis.json")
+REVISE = gen.read_config(gen.HERE / "examples/RC_Chassis.json")
+CHASSIS = dict(REVISE, modules=["can1", "chassis"])
 LEGACY_REMOTE = dict(CHASSIS, remote=dict(CHASSIS["remote"], right_x_mid=1025,
                                           right_x_dir=-1, swb_dir=-1))
 
@@ -146,6 +147,11 @@ class Rules(unittest.TestCase):
         self.assertFalse(validate(dict(converted, schema_version=1))["ok"])
 
     def test_deployment(self):
+        self.assertTrue(validate(REVISE)["ok"])
+        for change in ({"limit": 2.7266213}, {"ki": 0}, {"id": 5}):
+            wrong = copy.deepcopy(REVISE)
+            wrong["motors"][0].update(change)
+            self.assertFalse(validate(wrong)["ok"])
         report = validate(CHASSIS)
         self.assertTrue(report["ok"], report["errors"])
         self.assertTrue({"uart5","uart7","serial","sbus","remote","chassis","pid","dji",
@@ -456,7 +462,7 @@ class Export(unittest.TestCase):
     def test_arm_chassis(self):
         target = self.create(CHASSIS)
         before = hashes(target / gen.TASK)
-        for cfg, preset in [(CHASSIS, "Release"), (direct_drive(), "Debug"),
+        for cfg, preset in [(REVISE, "Debug"), (CHASSIS, "Release"), (direct_drive(), "Debug"),
                             (dict(MINIMAL, project_name="RC_Chassis", modules=["remote"]), "Debug")]:
             loaded = gen.load_project(target)
             result = gen.generate(cfg, target, update=True, revision=loaded["revision"])
@@ -479,6 +485,9 @@ class Export(unittest.TestCase):
             flags += ["-fsanitize=address,undefined", "-fno-sanitize-recover=all",
                       "-fno-omit-frame-pointer", "-no-pie"]
         if hal:
+            if sys.platform == "win32":
+                # 让 MinGW 在生成 COFF 目标文件前解析驱动的弱回调。
+                flags.append("-flto")
             flags += ["-DSTM32H723xx", "-DUSE_HAL_DRIVER", "-DUSE_PWR_LDO_SUPPLY", "-include",
                       str(Path(__file__).with_name("pure_hal_host.h"))]
             for folder in ("Core/Inc", "USB_DEVICE/App", "USB_DEVICE/Target",
@@ -526,11 +535,12 @@ class Export(unittest.TestCase):
 
     @unittest.skipUnless(HOST, "加 --host 从 DMA 接收中断到四轮 CAN 合帧验证 Pure 集成")
     def test_host_pure_drive(self):
-        self.run_pure_hal(dict(CHASSIS, modules=[*CHASSIS["modules"], "pure", "bmi088", "w25q64", "usb"]))
+        for cfg in (CHASSIS, dict(REVISE, project_name="Revise")):
+            self.run_pure_hal(dict(cfg, modules=[*cfg["modules"], "pure", "bmi088", "w25q64", "usb"]))
 
     @unittest.skipUnless(HOST, "加 --host 模拟底盘主循环")
     def test_host_chassis(self):
-        for cfg in (CHASSIS, dict(direct_drive(), project_name="Translation"),
+        for cfg in (CHASSIS, dict(REVISE, project_name="Revise"), dict(direct_drive(), project_name="Translation"),
                     dict(direct_drive(), project_name="Monitor", modules=["can1", "chassis", "hwt101ct"]),
                     mixed_drive()):
             mixed = cfg["project_name"] == "Mixed"

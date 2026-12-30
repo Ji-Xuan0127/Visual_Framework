@@ -143,6 +143,11 @@
       "files": ["3_Module/Chassis/chassis.c", "3_Module/Chassis/chassis.h",
                 "4_Task/tsk_chassis_action.c", "4_Task/tsk_chassis_action.h"]
     },
+    "codex_revise": {
+      "label": "RC_Chassis_11.2 · Codex_Revise",
+      "depends": ["chassis", "hwt101ct"],
+      "files": ["3_Module/Chassis/chassis_revise.c", "3_Module/Chassis/chassis_revise.h"]
+    },
     "plotter": {
       "label": "Serialplot / VOFA+",
       "hint": "UART · USB",

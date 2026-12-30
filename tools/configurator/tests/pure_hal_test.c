@@ -20,6 +20,7 @@ uint32_t test_mask, test_usb_irq = 1;
 TIMER(1); TIMER(2); TIMER(3); TIMER(4); TIMER(5); TIMER(6); TIMER(7); TIMER(8); TIMER(12);
 IWDG_HandleTypeDef hiwdg1;
 static unsigned timer_count, init, loops, exti, feeds, ticks[5];
+static unsigned startup_beeps;
 static uint32_t hal_tick;
 
 void test_board(void);
@@ -29,7 +30,15 @@ void test_flash(void);
 
 void Error_Handler(void) { assert(0); }
 uint32_t HAL_GetTick(void) { return hal_tick; }
-void HAL_Delay(uint32_t ms) { hal_tick += ms; }
+void HAL_Delay(uint32_t ms)
+{
+    if (htim12.ChannelState[TIM_CHANNEL_2 / 4] == HAL_TIM_CHANNEL_STATE_BUSY) {
+        assert(init == 1 && !init_finished && ms == 100u);
+        assert(htim12.Instance->ARR == 499u && htim12.Instance->CCR2 == 125u);
+        ++startup_beeps;
+    }
+    hal_tick += ms;
+}
 void HAL_NVIC_SetPriority(IRQn_Type irq, uint32_t priority, uint32_t sub)
 {
     assert(irq == TIM5_IRQn && !priority && !sub);
@@ -73,6 +82,7 @@ static void scheduler(void)
     Task_Init();
     Task_Init();
     assert(init_finished && init == 1 && !test_mask);
+    assert(startup_beeps == 1 && htim12.ChannelState[TIM_CHANNEL_2 / 4] == HAL_TIM_CHANNEL_STATE_READY);
     assert(htim3.Instance->CCR4 == 0 && htim12.Instance->CCR2 == 0);
 #if APP_USE_BACKGROUND
     const task_status_t *status = Task_Status();

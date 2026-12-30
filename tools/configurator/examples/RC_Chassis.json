@@ -3,7 +3,8 @@
   "project_name": "RC_Chassis",
   "modules": [
     "can1",
-    "chassis"
+    "chassis",
+    "codex_revise"
   ],
   "motors": [
     {
