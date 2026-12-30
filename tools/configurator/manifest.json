@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "board": "DM-MC02",
   "mcu": "STM32H723VGT6",
   "modules": {
@@ -107,6 +107,22 @@
       "depends": ["uart5"],
       "files": ["2_Device/Sbus/dvc_sbus.c", "2_Device/Sbus/dvc_sbus.h"]
     },
+    "remote": {
+      "label": "FS-i6X 映射",
+      "depends": ["sbus"],
+      "files": ["2_Device/Remote/dvc_remote.c", "2_Device/Remote/dvc_remote.h"]
+    },
+    "hwt101ct": {
+      "label": "HWT101CT 航向",
+      "depends": ["uart7"],
+      "files": ["2_Device/WIT_IMU/dvc_hwt101ct.c", "2_Device/WIT_IMU/dvc_hwt101ct.h"]
+    },
+    "chassis": {
+      "label": "四轮全向底盘",
+      "depends": ["remote", "can"],
+      "files": ["3_Module/Chassis/chassis.c", "3_Module/Chassis/chassis.h",
+                "4_Task/tsk_chassis_action.c", "4_Task/tsk_chassis_action.h"]
+    },
     "bmi088": {
       "label": "BMI088",
       "depends": [],
@@ -160,6 +176,51 @@
     "max_motors": 64
   },
   "buses": ["CAN_BUS_1", "CAN_BUS_2", "CAN_BUS_3"],
+  "deployment": {
+    "remote": {
+      "right_x": {"label":"右 X · 旋转", "type":"channel", "default":1},
+      "left_y":  {"label":"左 Y · 平移", "type":"channel", "default":2},
+      "right_y": {"label":"右 Y · 航向", "type":"channel", "default":3},
+      "left_x":  {"label":"左 X · 平移", "type":"channel", "default":4},
+      "vra": {"label":"VRA", "type":"channel", "default":5},
+      "vrb": {"label":"VRB", "type":"channel", "default":6},
+      "swa": {"label":"SWA · 使能", "type":"channel", "default":7},
+      "swb": {"label":"SWB · 定向", "type":"channel", "default":8},
+      "swc": {"label":"SWC", "type":"channel", "default":9},
+      "swd": {"label":"SWD", "type":"channel", "default":10},
+      "left_x_mid":  {"label":"左 X 中值", "type":"integer", "default":1027, "min":1, "max":2046},
+      "left_y_mid":  {"label":"左 Y 中值", "type":"integer", "default":1025, "min":1, "max":2046},
+      "right_x_mid": {"label":"右 X 中值", "type":"integer", "default":1025, "min":1, "max":2046},
+      "right_y_mid": {"label":"右 Y 中值", "type":"integer", "default":1016, "min":1, "max":2046},
+      "left_x_dir":  {"label":"左 X 方向", "type":"direction", "default":-1},
+      "left_y_dir":  {"label":"左 Y 方向", "type":"direction", "default":1},
+      "right_x_dir": {"label":"右 X 方向", "type":"direction", "default":1},
+      "right_y_dir": {"label":"右 Y 方向", "type":"direction", "default":1},
+      "swa_dir": {"label":"SWA 使能档", "type":"direction", "default":1},
+      "swb_dir": {"label":"SWB 定向档", "type":"direction", "default":1},
+      "stick_range": {"label":"摇杆单侧量程", "type":"integer", "default":730, "min":1, "max":2047},
+      "dead_zone": {"label":"死区 · 刻度", "type":"integer", "default":15, "min":1, "max":1023},
+      "switch_mid": {"label":"开关阈值", "type":"integer", "default":1024, "min":1, "max":2046},
+      "timeout_ms": {"label":"遥控超时 · ms", "type":"integer", "default":100, "min":10, "max":100},
+      "angle_scale": {"label":"定向 · 刻度/rad", "type":"number", "default":247.168263, "min":1, "max":10000}
+    },
+    "chassis": {
+      "wheel_distance_mm": {"label":"轮心到中心 · mm", "type":"number", "default":353.88, "min":1, "max":10000},
+      "wheel_radius_mm": {"label":"轮半径 · mm", "type":"number", "default":76, "min":1, "max":2000},
+      "wheel_max_rad_s": {"label":"轮速上限 · rad/s", "type":"number", "default":45, "min":0.001, "max":10000},
+      "v_max_m_s": {"label":"平移上限 · m/s", "type":"number", "default":3.42, "min":0.001, "max":100},
+      "w_max_rad_s": {"label":"旋转上限 · rad/s", "type":"number", "default":3, "min":0.001, "max":100},
+      "heading": {"label":"HWT101CT 航向双环 · UART7", "type":"boolean", "default":false},
+      "angle_kp": {"label":"航向外环 Kp", "type":"number", "default":1.5, "min":0, "max":100},
+      "gyro_kp": {"label":"角速度内环 Kp", "type":"number", "default":0.8, "min":0, "max":100},
+      "angle_dead_rad": {"label":"航向死区 · rad", "type":"number", "default":0.017, "min":0, "max":3.14}
+    },
+    "wheel_motor": {
+      "driver":"dji", "model":"DJI_M3508", "mode":"speed", "limit":45,
+      "kp":819.2, "ki":3276.8, "kd":0, "integral_limit":1638.4, "output_limit":5461.333333
+    },
+    "velocity_modes": ["speed", "DM_MODE_VELOCITY", "DM_GROUP_VELOCITY", "HT_VELOCITY"]
+  },
   "drivers": {
     "dji": {
       "label": "大疆 DJI",
@@ -173,7 +234,9 @@
         "speed": "速度 PID",
         "raw": "原始控制量"
       },
-      "fields": ["model", "id", "mode", "limit"],
+      "fields": ["model", "id", "mode", "limit", "gear_ratio"],
+      "ratios": {"DJI_M3508":19.203208556149733, "DJI_M2006":36, "DJI_GM6020_VOLTAGE":1, "DJI_GM6020_CURRENT":1},
+      "defaults": {"kp": 183.37713},
       "modes_extra": {
         "speed": ["kp", "ki", "kd", "integral_limit", "output_limit"]
       },
@@ -183,7 +246,7 @@
       "id_max": 8,
       "period_ms": 1,
       "limits": {
-        "speed": [500, "rpm"],
+        "speed": [2.7266213, "rad/s"],
         "raw": [800, "刻度"]
       }
     },
@@ -474,7 +537,7 @@
       "max": 1000000
     },
     "pos_output_limit": {
-      "label": "位置环输出限幅",
+      "label": "位置环输出限幅 · rad/s",
       "type": "number",
       "default": 1,
       "min": 0.0001,

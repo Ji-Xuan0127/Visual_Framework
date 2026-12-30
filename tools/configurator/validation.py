@@ -28,7 +28,7 @@ def _number(value, field, key):
     return value
 
 
-def _motor(raw):
+def _motor(raw, legacy):
     if not isinstance(raw, dict):
         raise ValueError("实例必须是对象")
     name = raw.get("name")
@@ -46,6 +46,11 @@ def _motor(raw):
         raise ValueError("请设置该驱动支持的控制模式")
 
     keys = spec["fields"] + spec["modes_extra"].get(mode, [])
+    if kind == "dji" and legacy:
+        if "gear_ratio" in raw:
+            raise ValueError("旧版配置没有大疆减速比，使用输出轴 rad/s 请设 schema_version 为 2")
+        if mode == "speed":
+            raw = {"limit": 500, "kp": 1, **raw}
     unknown = set(raw) - set(keys) - {"driver", "bus", "name", "tx_id", "rx_id"}
     if unknown:
         raise ValueError("当前模式不接受参数 " + ", ".join(sorted(unknown)))
@@ -60,6 +65,8 @@ def _motor(raw):
             if key in ("id", "master_id") and key not in raw:
                 raise ValueError("请填写" + field["label"])
             default = spec.get("defaults", {}).get(key, field["default"])
+            if key == "gear_ratio" and kind == "dji":
+                default = spec["ratios"][m["model"]]
             if key == "limit":
                 default = spec["limits"][mode][0]
             if key == "period_ms":
@@ -72,6 +79,12 @@ def _motor(raw):
     if mode != "HT_BRAKE" and m["limit"] <= 0:
         raise ValueError("目标限幅必须大于 0")
     if kind == "dji":
+        if legacy and mode == "speed":
+            # v1 的输入为转子 rpm，PID 输出仍为电调刻度。误差与增益反向换算。
+            factor = math.tau / (60 * m["gear_ratio"])
+            m["limit"] = _number(m["limit"] * factor, FIELDS["limit"], "limit")
+            for key in ("kp", "ki", "kd"):
+                m[key] = _number(m[key] / factor, FIELDS[key], key)
         scale = {"DJI_M2006": 10000, "DJI_GM6020_VOLTAGE": 25000}.get(m["model"], 16384)
         if m["limit" if mode == "raw" else "output_limit"] > scale:
             raise ValueError(f"原始控制量或 PID 输出限幅不能大于 {scale}")
@@ -148,15 +161,69 @@ def _reserve(used, m, addr):
         claim(addr["query_id"], m["driver"] == "ht", "查询", "query", m["id"])
 
 
+def _deployment(key, raw, motors):
+    spec = MANIFEST["deployment"][key]
+    if not isinstance(raw, dict) or set(raw) - set(spec) - ({"wheels"} if key == "chassis" else set()):
+        raise ValueError("请检查配置字段")
+    values = {}
+    for name, field in spec.items():
+        value = raw.get(name, field["default"])
+        kind = field["type"]
+        if kind == "channel":
+            if type(value) is not int or not 1 <= value <= 16:
+                raise ValueError(field["label"] + " 通道须为 1 至 16")
+        elif kind == "direction":
+            if type(value) is not int or value not in (-1, 1):
+                raise ValueError(field["label"] + " 须为 +1 或 -1")
+        elif kind == "boolean":
+            if type(value) is not bool:
+                raise ValueError(field["label"] + " 须为布尔值")
+        else:
+            value = _number(value, field, name)
+        values[name] = value
+
+    if key == "remote":
+        channels = [values[k] for k, f in spec.items() if f["type"] == "channel"]
+        if len(set(channels)) != len(channels):
+            raise ValueError("遥控通道重复，请为各功能分配独立通道")
+        if values["dead_zone"] >= values["stick_range"]:
+            raise ValueError("死区必须小于摇杆单侧量程")
+        return values
+
+    wheels = raw.get("wheels")
+    if not isinstance(wheels, list) or len(wheels) != 4:
+        raise ValueError("需要按原轮序绑定四台速度模式电机")
+    by_name = {m["name"]: m for m in motors}
+    values["wheels"] = []
+    seen = set()
+    for i, wheel in enumerate(wheels, 1):
+        if not isinstance(wheel, dict) or set(wheel) - {"axis", "direction"}:
+            raise ValueError(f"轮 {i} 配置无效")
+        axis, direction = wheel.get("axis"), wheel.get("direction", 1)
+        if not isinstance(axis, str) or axis not in by_name:
+            raise ValueError(f"轮 {i} 未绑定有效电机")
+        if axis in seen:
+            raise ValueError(f"轮 {i} 重复绑定 {axis}")
+        if by_name[axis]["mode"] not in MANIFEST["deployment"]["velocity_modes"]:
+            raise ValueError(f"轮 {i} 的 {axis} 需要速度模式")
+        if type(direction) is not int or direction not in (-1, 1):
+            raise ValueError(f"轮 {i} 方向须为 +1 或 -1")
+        seen.add(axis)
+        values["wheels"].append(dict(axis=axis, direction=direction))
+    return values
+
+
 def validate(config):
     errors, frames, groups, used, seen = [], [], {}, {}, set()
     result = {"ok": False, "errors": errors, "frames": frames, "enabled": [], "added": []}
     if not isinstance(config, dict):
         errors.append("配置必须是 JSON 对象")
         return result
-    if type(config.get("schema_version")) is not int or config.get("schema_version") != MANIFEST["schema_version"]:
+    version = config.get("schema_version")
+    legacy = version == 1
+    if type(version) is not int or version not in (1, MANIFEST["schema_version"]):
         errors.append("工程配置版本不匹配")
-    if set(config) - {"schema_version", "project_name", "modules", "motors"}:
+    if set(config) - {"schema_version", "project_name", "modules", "motors", "remote", "chassis"}:
         errors.append("配置含不支持的字段，请检查版本")
     name = config.get("project_name")
     if (not isinstance(name, str) or not re.fullmatch(MANIFEST["project"]["pattern"], name)
@@ -177,7 +244,7 @@ def validate(config):
     for index, raw in enumerate(instances):
         frames.append(None)
         try:
-            m = _motor(raw)
+            m = _motor(raw, legacy)
             motors.append(m)
             kind, bus = m["driver"], m["bus"]
             enabled.add(kind)
@@ -203,6 +270,20 @@ def validate(config):
             label = raw.get("name") if isinstance(raw, dict) else ""
             errors.append(f"电机 {index + 1} {label or ''} · {exc}")
 
+    deployment = {}
+    if legacy and enabled.intersection({"chassis", "remote", "hwt101ct"}):
+        errors.append("底盘与遥控模块需要 schema_version 2")
+    for key in ("chassis", "remote"):
+        if key in enabled or (key == "remote" and "chassis" in enabled):
+            try:
+                deployment[key] = _deployment(key, config.get(key, {}), motors)
+                if deployment[key].get("heading"):
+                    enabled.add("hwt101ct")
+            except ValueError as exc:
+                errors.append(f'{MODULES[key]["label"]} · {exc}')
+        elif key in config:
+            errors.append(f'请启用 {MODULES[key]["label"]} 或移除对应配置')
+
     pending = list(enabled)
     while pending:
         spec = MODULES[pending.pop()]
@@ -216,7 +297,7 @@ def validate(config):
     result["enabled"] = [k for k in MODULES if k in enabled]
     result["added"] = [k for k in result["enabled"] if k not in requested and not MODULES[k].get("required")]
     if not errors:
-        result.update(ok=True, groups=list(groups.values()), config={
+        result.update(ok=True, migrated=legacy, groups=list(groups.values()), config={
             "schema_version": MANIFEST["schema_version"], "project_name": name,
-            "modules": [k for k in MODULES if k in requested], "motors": motors})
+            "modules": [k for k in MODULES if k in requested], "motors": motors, **deployment})
     return result

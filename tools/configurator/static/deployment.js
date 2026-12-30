@@ -1,0 +1,196 @@
+/* 本地页面与 Pages 共用。默认值、单位、取值范围均来自同一份 manifest。 */
+"use strict";
+
+function setupDefaults(key) {
+  return Object.fromEntries(Object.entries(manifest.deployment[key]).map(([k,f])=>[k,f.default]));
+}
+
+function setupField(key,k) {
+  const f=manifest.deployment[key][k], value=cfg[key][k];
+  const attr=`data-section="${key}" data-param="${k}"`;
+  if (f.type==="boolean") return `<label class="check">
+    <input type="checkbox" ${attr} ${value?"checked":""}>${esc(f.label)}</label>`;
+  let control;
+  if (f.type==="channel" || f.type==="direction") {
+    const sw=k==="swa_dir" || k==="swb_dir";
+    const options=f.type==="channel" ? Array.from({length:16},(_,i)=>[i+1,"CH"+(i+1)]) :
+      [[1,sw?"高档":"+1 正向"],[-1,sw?"低档":"−1 反向"]];
+    control=`<select ${attr}>${options.map(([n,t])=>
+      `<option value="${n}" ${n===value?"selected":""}>${t}</option>`).join("")}</select>`;
+  } else {
+    control=`<input type="number" required ${attr} min="${f.min}" max="${f.max}"
+      step="${f.type==="integer"?1:"any"}" value="${esc(value)}">`;
+  }
+  return `<label class="field"><span>${esc(f.label)}</span>${control}</label>`;
+}
+
+function wheelSummary() {
+  const c=cfg.chassis;
+  if (!c) return;
+  const limits=c.wheels.map(w=>cfg.motors.find(m=>m.name===w.axis)?.limit);
+  const box=$("wheelSummary");
+  if (![c.wheel_max_rad_s,c.v_max_m_s,c.w_max_rad_s,c.wheel_radius_mm,c.wheel_distance_mm,
+        ...limits].every(n=>Number.isFinite(n) && n>0)) {
+    box.textContent="绑定四轮并填写有效几何参数后显示理论速度上限。";
+    return;
+  }
+  const max=Math.min(c.wheel_max_rad_s,...limits), edge=max*c.wheel_radius_mm;
+  const spin=Math.min(c.w_max_rad_s,edge/c.wheel_distance_mm);
+  const linear=Math.min(c.v_max_m_s,edge*Math.SQRT2/1000);
+  box.textContent=`纯 X / Y 平移 ≤ ${linear.toFixed(3)} m/s　原地旋转 ≤ ${spin.toFixed(3)} rad/s。混合指令四轮等比限幅。`;
+  if (max<c.wheel_max_rad_s)
+    box.textContent+=" 电机限幅更低，最小为 "+max.toFixed(3)+" rad/s。";
+}
+
+function renderDeployment() {
+  const c=cfg.chassis, r=cfg.remote;
+  $("quickAdd").hidden=!!c?.wheels.some(w=>w.axis);
+  $("enableChassis").checked=!!c;
+  $("enableRemote").checked=!!r;
+  $("enableRemote").disabled=!!c;
+  $("deployHint").textContent=c?
+    "填写轮心到旋转中心的距离。上电先关 SWA，摇杆回中后再切到使能档。关闭底盘会保留电机。":
+    "添加四台 M3508 并自动绑定轮位，或勾选底盘使用已有速度轴。";
+  const drive=$("driveSetup"), remote=$("remoteSetup");
+  drive.hidden=!c;
+  remote.hidden=!r;
+  const opened=remote.querySelector("details")?.open;
+  if (c) {
+    const fields=keys=>keys.map(k=>setupField("chassis",k)).join("");
+    const choices=cfg.motors.filter(m=>manifest.deployment.velocity_modes.includes(m.mode));
+    const binding=(w,i)=>{
+      const options=choices.map(m=>`<option value="${esc(m.name)}" ${m.name===w.axis?"selected":""}>
+        ${esc(m.name)} · ${busKey(m.bus).toUpperCase()} #${esc(m.id)}</option>`);
+      return `<div class="binding">
+        <b>轮 ${i+1}<small>${["＋＋","−＋","−−","＋−"][i]}</small></b>
+        <select aria-label="轮 ${i+1} 电机" data-wheel="${i}" data-prop="axis">
+         <option value="">选择速度轴</option>${options.join("")}</select>
+        <select aria-label="轮 ${i+1} 方向" data-wheel="${i}" data-prop="direction">
+         <option value="1">+1 正向</option><option value="-1" ${w.direction===-1?"selected":""}>−1 反向</option></select></div>`;
+    };
+    drive.innerHTML=`<h3>四轮全向 · π/4 布局</h3>
+      <div class="fields">${fields(["wheel_distance_mm","wheel_radius_mm","wheel_max_rad_s","v_max_m_s","w_max_rad_s"])}</div>
+      <details class="measure">
+        <summary>用轮心间距或轮径换算</summary>
+        <p class="hint">适用于四个轮心构成正方形的底盘。轮径指轮子外径。</p>
+        <div class="row wrap">
+         <select id="measureKind" aria-label="测量方式">
+          <option value="diagonal">对角轮心距</option><option value="adjacent">相邻轮心距</option>
+          <option value="diameter">轮径</option>
+         </select>
+         <input type="number" step="any" min="0" id="measured" aria-label="实测长度 · mm" placeholder="实测值 · mm">
+         <button id="applyMeasure">换算填入</button>
+        </div>
+      </details>
+      <p class="guide hint" id="wheelSummary"></p>
+      <div class="advanced"><h3>轮位绑定 · 符号依次表示 X、Y 正向投影</h3>
+        ${c.wheels.map(binding).join("")}
+        <p class="hint">正旋转时四轮同号。方向按实际安装选择，减速比在电机卡片内设置。</p>
+      </div>
+      <div class="advanced">${fields(["heading"])}
+       ${c.heading?`<p class="hint">SWB 切换角速度 / 固定航向。解锁时请用角速度档，航向或角速度失联会停机。</p>
+        <div class="fields">${fields(["angle_kp","gyro_kp","angle_dead_rad"])}</div>`:
+        '<p class="hint">当前使用右 X 杆直接控制角速度，无需航向传感器。SWB 与右 Y 杆不参与底盘控制。</p>'}
+      </div>`;
+    $("applyMeasure").onclick=()=>{
+      const kind=$("measureKind").value;
+      const key=kind==="diameter"?"wheel_radius_mm":"wheel_distance_mm";
+      const spec=manifest.deployment.chassis[key];
+      const value=$("measured").valueAsNumber / (kind==="adjacent"?Math.SQRT2:2);
+      if (!Number.isFinite(value) || value<spec.min || value>spec.max)
+        return toast("请核对实测值，"+spec.label+" 须在 "+spec.min+" 至 "+spec.max+" 之间");
+      c[key]=Number(value.toFixed(6));
+      drive.querySelector('[data-param="'+key+'"]').value=c[key];
+      $("measured").value="";
+      wheelSummary();change(0);
+      toast("已填入"+(kind==="diameter"?"轮半径":"轮心到中心距离")+" "+c[key]+" mm");
+    };
+    wheelSummary();
+  } else drive.replaceChildren();
+  if (r) {
+    const fields=keys=>keys.map(k=>setupField("remote",k)).join("");
+    remote.innerHTML=`<details ${opened || !c?"open":""}><summary>FS-i6X · UART5 / SBUS · 通道与校准</summary>
+      <p class="hint">摇杆功能 / 中值 / 方向。左杆使用圆形死区，右 X 杆控制旋转。</p>
+      ${["left_x","left_y","right_x","right_y"].map(k=>`<div class="setup-row">${fields([k,k+"_mid",k+"_dir"])}</div>`).join("")}
+      <div class="advanced">
+       <div class="fields">${fields(["swa","swa_dir","switch_mid","swb","swb_dir","angle_scale"])}</div>
+       <div class="fields">${fields(["stick_range","dead_zone","timeout_ms"])}</div>
+       <p class="hint">其余四个通道供任务读取，不控制执行器。</p>
+       <div class="fields">${fields(["vra","vrb","swc","swd"])}</div>
+      </div></details>`;
+  } else remote.replaceChildren();
+}
+
+// 不改已有电机或静默挪动总线。先校验完整候选配置，冲突时保留当前工程。
+function addWheelGroup(base,bus,first,heading) {
+  const next=clone(base);
+  next.modules=[...new Set([...next.modules,busKey(bus),"chassis"])];
+  next.remote??=setupDefaults("remote");
+  next.chassis={...setupDefaults("chassis"),...next.chassis,heading,wheels:[]};
+  for (let i=0;i<4;i++) {
+    let n=i+1;
+    while (next.motors.some(m=>m.name.toLowerCase()==="wheel_"+n)) n++;
+    const name="wheel_"+n;
+    next.motors.push(fillDefaults({...manifest.deployment.wheel_motor,bus,id:first+i,name}));
+    next.chassis.wheels.push({axis:name,direction:1});
+  }
+  return next;
+}
+
+function wireDeployment() {
+  $("newChassis").onclick=()=>{
+    $("newDialog").close();
+    const base={schema_version:manifest.schema_version,project_name:"RC_Chassis",modules:[],motors:[]};
+    setProject(addWheelGroup(base,manifest.buses[0],1,false),manifest.default_directory);
+  };
+  $("quickAdd").onclick=()=>{
+    $("driveBus").value=filter || manifest.buses[0];
+    $("driveGroup").value="1";
+    $("driveHeading").checked=!!cfg.chassis?.heading;
+    $("driveError").textContent="";
+    $("driveDialog").showModal();
+  };
+  $("createWheels").onclick=async()=>{
+    const dialog=$("driveDialog");
+    dialog.inert=true;
+    try {
+      const next=addWheelGroup(cfg,$("driveBus").value,Number($("driveGroup").value),$("driveHeading").checked);
+      const checked=await api("validate",next);
+      if (!dialog.open) return;
+      if (!checked.ok) throw new Error(checked.errors.join("；"));
+      cfg=checked.config;
+      dialog.close();
+      filter="";active=-1;removed=null;
+      renderMotors();change(0);
+    } catch (error) { $("driveError").textContent=error.message; }
+    finally {dialog.inert=false;}
+  };
+  $("enableChassis").onchange=e=>{
+    choose("chassis",e.target.checked);
+    if (e.target.checked) {
+      cfg.chassis={...setupDefaults("chassis"),wheels:Array.from({length:4},()=>({axis:"",direction:1}))};
+      cfg.remote??=setupDefaults("remote");
+    } else {
+      delete cfg.chassis;
+      if (!cfg.modules.includes("remote")) delete cfg.remote;
+    }
+    renderDeployment();change(0);
+  };
+  $("enableRemote").onchange=e=>{
+    choose("remote",e.target.checked);
+    if (e.target.checked) cfg.remote=setupDefaults("remote");
+    else delete cfg.remote;
+    renderDeployment();change(0);
+  };
+  $("deploy").oninput=e=>{
+    const node=e.target, {section,param,wheel,prop}=node.dataset;
+    if (section) {
+      cfg[section][param]=node.type==="checkbox"?node.checked:node.value===""?null:Number(node.value);
+      if (param==="heading") renderDeployment();
+    } else if (wheel!==undefined) {
+      cfg.chassis.wheels[wheel][prop]=prop==="axis"?node.value:Number(node.value);
+    } else return;
+    wheelSummary();change();
+  };
+  $("copyProject").onclick=()=>setProject(cfg,manifest.default_directory);
+}

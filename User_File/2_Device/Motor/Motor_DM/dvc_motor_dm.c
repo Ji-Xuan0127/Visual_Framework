@@ -224,7 +224,9 @@ bool dm_group_decode(uint8_t motor_number, const can_frame_t *frame, dm_group_fe
     }
     *out = (dm_group_feedback_t){
         .encoder = read_be16(frame->data),
-        .speed_raw = read_be_signed(frame->data + 2),
+        .position_rad = read_be16(frame->data) * (6.28318530718f / 8192.0f),
+        /* 协议速度每刻度为 0.01 rpm，已是输出轴，无需再除以减速比。 */
+        .velocity_rad_s = read_be_signed(frame->data + 2) * (6.28318530718f / 6000.0f),
         .current_ma = read_be_signed(frame->data + 4),
         .rotor_temp_c = frame->data[6],
         .mos_temp_c = frame->data[7]

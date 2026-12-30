@@ -4,6 +4,25 @@
 
 **默认上电不发电机指令**，两路 24 V、一路 5 V、舵机 PWM、蜂鸣器和 IMU 加热均关闭。启动时检测 BMI088 和 W25Q64JV，不擦写外部 Flash。外部独立供电的执行器仍要有自己的急停和通信超时保护。
 
+## 快速部署四轮全向底盘
+
+1. 在配置器选择 **新建 → 四轮底盘**。预设使用 CAN1、M3508 / C620 编号 1～4、UART5 上的 FS-i6X。已有工程可点 **添加四轮预设** 选择总线和编号组，保留已有电机。已有四台电机时直接勾选 **四轮全向底盘** 并按轮序绑定独立的速度轴。
+2. 填写**轮心到旋转中心的距离**和**轮半径**。默认分别为 353.88 mm 和 76 mm。正方形布局可用“用轮心间距或轮径换算”输入对角轮心距、相邻轮心距或轮子外径。设置平移、旋转和单轮上限，核对各轴的方向、减速比及 PID。
+3. 展开 **FS-i6X · UART5 / SBUS · 通道与校准**，按接收机实际输出调整通道、中值、方向和死区。只需要遥控器时可单独勾选 FS-i6X。默认使用右 X 杆直接控制旋转。接入 HWT101CT 并确认航向和陀螺仪方向后，可勾选航向双环。
+4. 首次请生成完整工程。**先架空四轮，准备独立急停，将速度和输出限幅调低。** 核对每轮反馈、使能档和转向后再落地。固件不会自动打开供电。SWA 先关、摇杆回中、SWB 置角速度档，再将 SWA 切至使能档。失联或停机后需要重新操作开关。
+
+[底盘接线、轮序、单位与调试说明](User_File/3_Module/Chassis/README.md) 随完整工程导出。框架仓库中的 `tools/configurator/examples/RC_Chassis.json` 复现原车的航向双环配置，需要 UART7 上的 HWT101CT。示例可导入网页，也可从仓库根目录执行以下命令，最后一个参数为框架目录外的绝对路径。
+
+```sh
+python tools/configurator/generator.py generate tools/configurator/examples/RC_Chassis.json /tmp/exports
+```
+
+## 角度与角速度单位
+
+**配置版本 2** 的角位置一律用 rad，角速度一律用输出轴 rad/s。速度轴的 `motor_set_target()` 可直接传入轮速，`motor_read_motion(axis, now_ms, &motion)` 对四种驱动均返回 `position_rad`、`velocity_rad_s`。离线时返回 false 并清零。各驱动的零点与多圈能力仍有差别。平移用 m/s，力矩用 N·m，原始控制模式保留电调刻度。
+
+旧版配置导入时自动按型号原装减速比换算大疆速度限幅及 Kp/Ki/Kd，其他模式保持原值。**请使用新版完整底座**，本地选择“另存为新工程”，在线下载完整 ZIP。迁移自己的任务时保留新版主循环接入点，并核对旧代码中的转速常量。对于原先的转子 rpm 数值，换算系数为 `2π / (60 × 减速比)`，目标值乘该系数，速度 PID 三项增益除以该系数。更换过减速箱时请按实物重新计算。增量包只用于同版本底座。
+
 ## 在线配置
 
 **[打开 DM-MC02 网页配置器](https://ji-xuan0127.github.io/Visual_Framework/)**，无需安装 Python。配置和导入的文件只在浏览器内处理。
@@ -16,7 +35,7 @@
 
 在框架仓库根目录运行 `.\tools\configurator\start.bat`，浏览器会打开 `http://127.0.0.1:8765/`。需要 Python 3.10+，首次启动会在工具自己的 `.venv` 安装依赖。固件编译工具见文末。按 Ctrl+C 关闭服务。
 
-1. 从三轴示例或空白配置开始，勾选模块，按总线添加电机。可用十进制或 `0x` 十六进制填写编号及达妙 Master ID。页面依据协议计算 TX/RX ID，检查重号、共享帧槽位和依赖。
+1. 从四轮底盘、三轴示例或空白配置开始，勾选模块，按总线添加电机。可用十进制或 `0x` 十六进制填写编号及达妙 Master ID。页面依据协议计算 TX/RX ID，检查重号、共享帧槽位和依赖。
 2. 工程名以英文字母开头，可含数字、下划线和短横线。选择框架目录外的父目录，例如 `D:\STM32_Project\导出工程`，点“生成工程”，再选择 Debug 或 Release 编译。新工程可独立使用 CMake，目录里不包含配置器。
 3. 再次调整时，在原配置器中点“打开工程”，填入含 `project_config.json` 的工程根目录。增量生成仅替换该 JSON 和 `User_File/3_Generated/` 中的 `app_config.h`、`app_generated.c`、`app_modules.cmake`。任务层只在首次导出时复制。若手写代码引用了被删除或改名的轴，需同步修改引用。
 
@@ -31,6 +50,9 @@
 | [2_Device/BSP](User_File/2_Device/BSP) | 板载电源、按键、舵机、蜂鸣器、电池电压、WS2812、BMI088、W25Q64JV |
 | [2_Device/Motor](User_File/2_Device/Motor) | 大疆、达妙、高擎各自的帧格式、模式和单位。协议层不依赖 HAL |
 | [2_Device/Sbus](User_File/2_Device/Sbus) | 标准 SBUS 25 字节帧，16+2 通道，丢帧、失控或 100 ms 超时离线 |
+| [2_Device/Remote](User_File/2_Device/Remote) | FS-i6X 十通道映射、摇杆校准和开关判定 |
+| [2_Device/WIT_IMU](User_File/2_Device/WIT_IMU) | UART7 接收 HWT101CT 航向和 Z 轴角速度 |
+| [3_Module/Chassis](User_File/3_Module/Chassis) | 四轮全向逆解、等比限幅与可选航向双环 |
 | [3_Generated](User_File/3_Generated) | 自动生成的模块清单、开关、实例表和共享帧分配 |
 | [4_Task](User_File/4_Task) | 手写任务、周期调度、反馈路由、控制和停机 |
 | Core、Drivers、Middlewares、USB_DEVICE | CubeMX 初始化、ST HAL、CMSIS 和 USB 协议栈。自行添加的业务放在 User_File |
@@ -63,7 +85,7 @@ TIM5 提供 `timestamp_us()` 和 `timestamp_ms()`，跨小时连续计时。CAN 
 | --- | --- | --- | --- |
 | CAN1 · PD0 / PD1 | 高擎 HTDW-4530，站号 1，S2 | 输出轴 rad/s，10 ms | 5036，SDK 2.1.7 与 8353 标定，位置、限速限矩位置、力矩、制动、自由停止 |
 | CAN2 · PB5 / PB6 | 达妙 J4310，CAN_ID 1，Master_ID 0 | MIT 前馈力矩 N·m，1 ms | 位置速度、速度、力位混合、特殊命令和一拖四独立协议 |
-| CAN3 · PD12 / PD13 | 大疆 M3508 + C620，编号 1 | 转子 rpm，1 ms | M2006 + C610、GM6020 电压或电流模式、多电机分组发送 |
+| CAN3 · PD12 / PD13 | 大疆 M3508 + C620，编号 1 | 输出轴 rad/s，1 ms | M2006 + C610、GM6020 电压或电流模式、多电机分组发送 |
 
 高擎沿用 `HT_Motor_Try` 的标定与报文。达妙沿用 `Basic_Framework` 的模式偏移、MIT 中点和一拖四字节序。C 移植将反馈温度统一为摄氏度，对越界指令返回失败，负满量程不会回绕。达妙示例 PMAX / VMAX / TMAX 为 12.5 / 25 / 10，必须与电机上位机一致。高擎与达妙的驱动版本不能仅靠站号推断。
 

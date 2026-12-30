@@ -25,7 +25,7 @@ def build():
         raise SystemExit("请在 build/pages-check 下安装 fflate@0.8.2")
     license_text = (FFLATE / "LICENSE").read_text(encoding="utf-8")
     (OUTPUT / "fflate.js").write_bytes(("/*\n" + license_text + "\n*/\n").encode() + lib)
-    config = gen.read_config(gen.ROOT / gen.CONFIG)
+    config = gen.validate(gen.read_config(gen.ROOT / gen.CONFIG))["config"]
     archive = OUTPUT / "firmware.zip"
     # 直接复用本地导出的白名单和排除规则。低层文件按原样归档。
     with tempfile.TemporaryDirectory(prefix="dm02-pages-") as tmp:
@@ -46,6 +46,8 @@ def build():
     html = (gen.HERE / "static/index.html").read_text(encoding="utf-8")
     assert html.count("<!-- PAGES_ASSETS -->") == 1
     html = html.replace("<!-- PAGES_ASSETS -->", "\n".join(scripts))
+    ui = (gen.HERE / "static/deployment.js").read_text(encoding="utf-8")
+    html = html.replace('<script src="/deployment.js"></script>', "<script>\n" + ui + "\n</script>")
     (OUTPUT / "index.html").write_text(html, encoding="utf-8", newline="\n")
     print("Pages", OUTPUT, "firmware.zip", archive.stat().st_size, sha)
 

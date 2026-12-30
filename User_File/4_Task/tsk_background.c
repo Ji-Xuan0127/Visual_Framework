@@ -7,13 +7,16 @@
 #include "iwdg.h"
 #include "sys_timestamp.h"
 #include "tsk_motor.h"
+#if APP_USE_CHASSIS
+#include "tsk_chassis_action.h"
+#endif
 #include <stdio.h>
 
 /* 下面的设备操作只在主循环执行。接收、控制和诊断共享同一份状态，
  * 定时中断只通知节拍，避免同时修改电机状态、阻塞通信或在中断中喂狗。 */
 static task_status_t status;
 static uint32_t last_slow;
-#if APP_USE_SBUS
+#if APP_USE_SBUS || APP_USE_HWT101CT
 static uint32_t last_control_ms;
 #endif
 #if APP_USE_BMI088
@@ -45,7 +48,7 @@ void Task_BackgroundInit(void)
 #if APP_USE_BMI088
     last_imu = last_slow;
 #endif
-#if APP_USE_SBUS
+#if APP_USE_SBUS || APP_USE_HWT101CT
     last_control_ms = last_slow;
 #endif
 }
@@ -75,18 +78,88 @@ static void receive_remote(uint32_t now)
     static uint32_t last_dropped;
     uint8_t bytes[64];
     uint32_t dropped = serial_rx_dropped(SERIAL_UART5);
-    if (dropped != last_dropped || now - last_control_ms >= SBUS_TIMEOUT_MS) {
+#if APP_USE_REMOTE
+    uint32_t timeout = remote_config.timeout_ms;
+#else
+    uint32_t timeout = SBUS_TIMEOUT_MS;
+#endif
+    if (dropped != last_dropped || now - last_control_ms >= timeout) {
         /* 发生积压时丢掉旧遥控帧，等下一帧重新同步。 */
         last_dropped = dropped;
         status.remote = (sbus_t){0};
         serial_discard_rx(SERIAL_UART5);
-    } else {
-        size_t len = serial_read(SERIAL_UART5, bytes, sizeof bytes);
-        for (size_t i = 0; i < len; ++i) {
-            (void)sbus_feed(&status.remote, bytes[i], now);
-        }
     }
+    if (now - status.remote.last_good_ms >= timeout) {
+        status.remote.valid = false;
+    }
+#if APP_USE_CHASSIS
+    if (!status.remote.valid) {
+        chassis_stop();
+    }
+#endif
+    size_t len = serial_read(SERIAL_UART5, bytes, sizeof bytes);
+    for (size_t i = 0; i < len; ++i) {
+        if (sbus_feed(&status.remote, bytes[i], now)) {
+#if APP_USE_REMOTE
+            status.remote_online = remote_read(&remote_config, &status.remote, now, &status.controller);
+#if APP_USE_CHASSIS
+            if (!status.remote_online || !status.controller.enabled) {
+                chassis_stop();
+            }
+#endif
+#endif
+        }
+#if APP_USE_CHASSIS
+        /* 同一批字节中随后出现好帧，也不能掩盖丢帧或失控。 */
+        if (!status.remote.valid) {
+            chassis_stop();
+        }
+#endif
+    }
+#if APP_USE_REMOTE
+    if (!status.remote.valid) {
+        status.remote_online = false;
+        status.controller = (remote_control_t){0};
+    }
+#else
     status.remote_online = sbus_online(&status.remote, now);
+#endif
+}
+#endif
+
+#if APP_USE_HWT101CT
+static void receive_heading(uint32_t now)
+{
+    static uint32_t last_dropped;
+    static bool zero_set;
+    uint8_t bytes[64];
+    uint32_t dropped = serial_rx_dropped(SERIAL_UART7);
+    if (dropped != last_dropped || now - last_control_ms >= HWT_TIMEOUT_MS) {
+        last_dropped = dropped;
+        status.heading = (hwt101ct_t){0};
+        serial_discard_rx(SERIAL_UART7);
+    }
+    if (now - status.heading.yaw_ms >= HWT_TIMEOUT_MS) {
+        status.heading.has_yaw = false;
+    }
+    if (now - status.heading.gyro_ms >= HWT_TIMEOUT_MS) {
+        status.heading.has_gyro = false;
+    }
+#if APP_USE_CHASSIS
+    if (chassis_config.heading && !hwt101ct_online(&status.heading, now)) {
+        chassis_stop();
+    }
+#endif
+    size_t len = serial_read(SERIAL_UART7, bytes, sizeof bytes);
+    for (size_t i = 0; i < len; ++i) {
+        hwt101ct_feed(&status.heading, bytes[i], now);
+    }
+    status.heading_online = hwt101ct_online(&status.heading, now);
+    if (status.heading_online && !zero_set) {
+        /* 用首次有效读数在 RAM 中建立零位，不改写模块 EEPROM。 */
+        status.heading_zero_rad = status.heading.yaw_rad;
+        zero_set = true;
+    }
 }
 #endif
 
@@ -137,7 +210,13 @@ static void control_1ms(uint32_t now)
      * 例如由独立的使能开关上升沿调用 motor_arm，运行时定期刷新目标。
      * 遥控失联、开关关闭或机构越限时应调用 motor_stop，不能自动恢复。 */
 #if APP_MOTOR_COUNT
+#if APP_USE_CHASSIS
+    chassis_tick(now);
+#endif
     motor_tick(now);
+#if APP_USE_CHASSIS
+    chassis_check_motors();
+#endif
 #else
     (void)now;
 #endif
@@ -153,7 +232,7 @@ static void run_periodic(uint32_t ticks_1ms, uint32_t now)
     /* 遇到阻塞只运行当下的一拍，不补发过期控制帧。无符号相减支持 tick 回绕。 */
     status.missed_ticks += elapsed - 1u;
     last_tick = ticks_1ms;
-#if APP_USE_SBUS
+#if APP_USE_SBUS || APP_USE_HWT101CT
     last_control_ms = now;
 #endif
     control_1ms(now);
@@ -183,6 +262,9 @@ void Task_BackgroundPoll(uint32_t ticks_1ms)
     uint32_t now = timestamp_ms();
 #if APP_USE_SBUS
     receive_remote(now);
+#endif
+#if APP_USE_HWT101CT
+    receive_heading(now);
 #endif
     run_periodic(ticks_1ms, now);
 #if APP_USE_USB

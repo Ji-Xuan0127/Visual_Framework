@@ -11,7 +11,11 @@ set(APP_CATALOG_SOURCES
     "2_Device/Motor/Motor_DM/dvc_dm_group_control.c"
     "2_Device/Motor/Motor_DM/dvc_motor_dm.c"
     "2_Device/Motor/Motor_HT/dvc_motor_ht.c"
+    "2_Device/Remote/dvc_remote.c"
     "2_Device/Sbus/dvc_sbus.c"
+    "2_Device/WIT_IMU/dvc_hwt101ct.c"
+    "3_Module/Chassis/chassis.c"
+    "4_Task/tsk_chassis_action.c"
 )
 set(APP_ENABLED_SOURCES
     "1_Middleware/Algorithm/PID/alg_pid.c"

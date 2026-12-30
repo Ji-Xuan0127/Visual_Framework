@@ -1,9 +1,15 @@
 #ifndef DM02_APP_OPTIONS_H
 #define DM02_APP_OPTIONS_H
 
+/* v2 起角位置使用 rad，角速度使用输出轴 rad/s。拒绝与旧生成物混编。 */
+#define DM02_CONFIG_VERSION 2
+
 /* 配置器负责生成 app_config.h。未生成时仍能单独构建原有三轴示例。 */
 #ifdef DM02_GENERATED
 #include "app_config.h"
+#if APP_CONFIG_VERSION != DM02_CONFIG_VERSION
+#error "Regenerate project_config.json and 3_Generated for rad/s firmware"
+#endif
 #else
 #define APP_USE_BOARD 1
 #define APP_USE_TIMESTAMP 1
@@ -20,6 +26,9 @@
 #define APP_USE_UART10 1
 #define APP_USE_USB 1
 #define APP_USE_SBUS 1
+#define APP_USE_REMOTE 0
+#define APP_USE_CHASSIS 0
+#define APP_USE_HWT101CT 0
 #define APP_USE_W25Q64 1
 #define APP_USE_BMI088 1
 #define APP_USE_PID 1

@@ -15,9 +15,9 @@ from pathlib import Path
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 if __package__:
-    from .validation import HERE, MODULES, validate
+    from .validation import HERE, MANIFEST, MODULES, validate
 else:  # 直接运行 generator.py
-    from validation import HERE, MODULES, validate
+    from validation import HERE, MANIFEST, MODULES, validate
 
 ROOT = HERE.parents[1]
 GENERATED = Path("User_File/3_Generated")
@@ -66,6 +66,7 @@ def render(config):
         return sorted({path for k in keys for path in MODULES[k]["files"] if path.endswith(".c")})
 
     context = dict(report, modules=MODULES, motors=motors, catalog=sources(MODULES),
+                   deployment=MANIFEST["deployment"],
                    selected=sources(enabled),
                    can_mask=sum(1 << (int(k[-1]) - 1) for k in enabled if "bus" in MODULES[k]),
                    serial_mask=sum(1 << MODULES[k]["index"] for k in enabled if "port" in MODULES[k]),
@@ -209,6 +210,9 @@ def _create(target, output):
 def _update(target, output, revision):
     _check_managed(target)
     _check_base(target)
+    marker = f'#define DM02_CONFIG_VERSION {MANIFEST["schema_version"]}'
+    if marker not in (target / "User_File/app_options.h").read_text(encoding="utf-8-sig").splitlines():
+        raise ConfigError("该底座使用旧版电机单位，请先导出新版完整工程，再迁移手写任务并核对 rad/s")
     if not (target / CONFIG).is_file():
         raise ConfigError("增量更新必须先加载已导出工程")
     if not revision or revision != _revision(target):

@@ -105,6 +105,25 @@ summary::marker {color:#77909c}
 .rail i {width:7px;height:7px;border:1.5px solid;border-radius:2px}
 .rail i.on {background:currentColor}
 .rail span {font:11px var(--mono)}
+#deploy {margin-bottom:22px}
+#deploy .panel-title {flex-wrap:wrap}
+#deploy .panel-title h2 {margin-right:auto}
+#deploy .section {padding-block:15px}
+#deploy .fields {margin-top:10px}
+#deploy summary {color:var(--accent)}
+#deploy .check {font-weight:600}
+#deploy .binding {display:grid;grid-template-columns:52px minmax(0,1fr) minmax(90px,26%);gap:10px;align-items:center;margin-top:8px}
+#deploy .binding b {font:600 13px var(--mono)}
+#deploy .binding small {display:block;font:11px var(--mono);white-space:nowrap}
+#deploy .setup-row {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:9px 0}
+#deploy .setup-row select,#deploy .setup-row input {padding-left:7px}
+#deploy .guide {border-radius:8px;padding:10px 12px;background:var(--tint);color:#105d52}
+#deploy .measure {margin:12px 0}
+#deploy .measure .row {margin-top:8px}
+#deploy .measure :is(select,input) {flex:1;min-width:113px}
+#deploy .check + .hint {margin-top:0}
+#driveError {color:var(--warn)}
+#copyProject {margin-top:6px}
 #motors {display:grid;gap:12px}
 .motor {min-width:0}
 .motor.open {border-color:#b7cdd0;box-shadow:0 3px 10px #13293308}
@@ -269,6 +288,21 @@ pre {font:13px/1.55 var(--mono);background:#11262e;color:#d4eee9;padding:16px;bo
   <div class="panel-title row"><svg><use href="#sliders"/></svg><h2>硬件模块</h2></div>
  </aside>
  <section id="work">
+  <section class="panel" id="deploy">
+   <div class="panel-title row">
+    <svg><use href="#sliders"/></svg><h2>底盘与遥控器</h2>
+    <button id="quickAdd"><svg><use href="#plus"/></svg>添加四轮预设</button>
+   </div>
+   <div class="section">
+    <div class="row wrap spread">
+     <label class="check"><input type="checkbox" id="enableChassis">四轮全向底盘</label>
+     <label class="check"><input type="checkbox" id="enableRemote">FS-i6X 遥控器</label>
+    </div>
+    <p class="hint" id="deployHint">添加四台 M3508 并自动绑定轮位，或勾选底盘使用已有速度轴。</p>
+   </div>
+   <div class="section" id="driveSetup" hidden></div>
+   <div class="section" id="remoteSetup" hidden></div>
+  </section>
   <div class="titlebar row spread">
    <div class="row"><h2>电机配置</h2><span class="count" id="count">0</span></div>
    <div class="row"><button class="bare" id="all" hidden>显示全部</button>
@@ -289,6 +323,7 @@ pre {font:13px/1.55 var(--mono);background:#11262e;color:#d4eee9;padding:16px;bo
    <label class="field"><span id="pathLabel">导出到父目录</span>
     <textarea class="mono" id="directory" rows="2" spellcheck="false" placeholder="D:\STM32_Project\Exports"></textarea></label>
    <span id="dest"></span>
+   <button class="bare" id="copyProject" hidden>另存为新工程</button>
    <div id="checks" aria-live="polite"><h3>正在加载配置…</h3></div>
    <button id="generate" class="primary" disabled><svg><use href="#export"/></svg><span>生成工程</span></button>
    <div id="downloads" class="downloads" hidden>
@@ -325,11 +360,21 @@ pre {font:13px/1.55 var(--mono);background:#11262e;color:#d4eee9;padding:16px;bo
  <p class="hint">添加时自动启用所选总线与相关驱动。</p>
  <div id="drivers"></div><div class="actions"><button data-close>取消</button></div>
 </dialog>
+<dialog id="driveDialog">
+ <h2>添加四轮全向底盘</h2>
+ <p class="hint">保留已有电机，新增四台 M3508 / C620 速度轴与 FS-i6X 映射。请在架空车轮后检查轮序、方向和限幅。</p>
+ <label class="field"><span>轮组总线</span><select id="driveBus"></select></label>
+ <label class="field"><span>电调编号（依次绑定轮 1～4）</span>
+  <select id="driveGroup"><option value="1">1–4 · TX 0x200</option><option value="5">5–8 · TX 0x1FF</option></select></label>
+ <label class="check"><input type="checkbox" id="driveHeading">启用 HWT101CT 航向双环 · UART7</label>
+ <p id="driveError" class="hint" role="alert"></p>
+ <div class="actions"><button data-close>取消</button><button class="primary" id="createWheels">添加并绑定</button></div>
+</dialog>
 <dialog id="newDialog">
  <h2>新建工程</h2>
  <p>选择初始配置。当前未生成的修改将被替换，磁盘上的工程会保留。</p>
  <div class="actions wrap"><button data-close>取消</button><button id="empty">空白配置</button>
-  <button id="example" class="primary">三轴示例</button></div>
+  <button id="example">三轴示例</button><button id="newChassis" class="primary">四轮底盘</button></div>
 </dialog>
 <dialog id="logDialog">
  <div class="row spread"><h2 id="logTitle">编译日志</h2><button data-close>关闭</button></div>
@@ -337,6 +382,7 @@ pre {font:13px/1.55 var(--mono);background:#11262e;color:#d4eee9;padding:16px;bo
 </dialog>
 <div id="toast" hidden role="status"></div>
 <!-- PAGES_ASSETS -->
+<script src="/deployment.js"></script>
 <script>
 "use strict";
 const web = window.dm02Pages;
@@ -347,7 +393,7 @@ const hex = x => "0x" + x.toString(16).toUpperCase().padStart(3,"0");
 const busKey = bus => "can" + bus.slice(-1);
 const clone = obj => JSON.parse(JSON.stringify(obj));
 let manifest, cfg, report, revision = "", filter = "", active = 0;
-let dirty = true, busy = false, pending = false, sequence = 0, timer, toastTimer;
+let legacyBase = false, dirty = true, busy = false, pending = false, sequence = 0, timer, toastTimer;
 
 async function api(route, body) {
   if (web) return web.api(route,body);
@@ -374,11 +420,12 @@ function choose(key, on) {
 }
 function buttons() {
   if (web) {
-    $("generate").disabled=$("patch").disabled=$("saveJson").disabled=busy || pending || !report?.ok;
+    $("generate").disabled=$("saveJson").disabled=busy || pending || !report?.ok;
+    $("patch").disabled=legacyBase || $("generate").disabled;
     return;
   }
-  $("generate").disabled = busy || pending || !report?.ok || !$("directory").value.trim();
-  $("build").disabled = busy || pending || !revision || dirty || !report?.ok;
+  $("generate").disabled = legacyBase || busy || pending || !report?.ok || !$("directory").value.trim();
+  $("build").disabled = legacyBase || busy || pending || !revision || dirty || !report?.ok;
   $("generate").querySelector("span").textContent = revision ? "增量生成" : "生成工程";
 }
 function freeze(on) {
@@ -428,7 +475,9 @@ function syncModules() {
     const auto=report?.added.includes(k);
     input.checked=!!auto || cfg.modules.includes(k);
     // 串口父开关可一键关闭全部端口，其余自动依赖随使用者移除。
-    input.disabled=spec.available===false || (auto && k!=="serial" && k!=="uart5");
+    const locked=(cfg.remote && ["sbus","uart5","serial"].includes(k)) ||
+      ((cfg.chassis?.heading || cfg.modules.includes("hwt101ct")) && ["serial","uart7"].includes(k));
+    input.disabled=!!locked || spec.available===false || (auto && k!=="serial" && k!=="uart5");
     const tag=input.parentElement.querySelector("small");
     tag.textContent=auto && !spec.port ? "自动" : tag.dataset.extra;
   }
@@ -460,13 +509,16 @@ function fillDefaults(m) {
     const f=manifest.fields[k];
     m[k]= f.type==="enum" ? Object.keys(d[f.source])[0] :
       k==="limit" ? d.limits[m.mode][0] : k==="period_ms" ? d.period_ms :
-      (d.defaults?.[k] ?? f.default);
+      k==="gear_ratio" && d.ratios ? d.ratios[m.model] : (d.defaults?.[k] ?? f.default);
   }
   return m;
 }
 function field(m,k) {
   const spec=manifest.drivers[m.driver], f=manifest.fields[k];
   let label=f.label, control;
+  if (k==="gear_ratio" && m.driver==="dji") label+=" · 转子 / 输出轴";
+  if (["output_limit","integral_limit"].includes(k)) label+=m.driver==="dji"?" · 刻度":" · N·m";
+  if (k==="pos_integral_limit") label+=" · rad/s";
   if (k==="limit") label+=" · "+spec.limits[m.mode][1];
   if (k==="id") label+=" · 1–"+(m.model?.startsWith("DJI_GM") ? 7 : spec.id_max);
   if (f.type==="enum") {
@@ -484,6 +536,7 @@ function field(m,k) {
 }
 function renderMotors() {
   renderBuses();
+  renderDeployment();
   $("motors").innerHTML=cfg.motors.map((m,i)=>{
     if(filter && m.bus!==filter) return "";
     const d=manifest.drivers[m.driver], open=active===i;
@@ -505,7 +558,7 @@ function renderMotors() {
       ${open?`<div class="motor-body">
         <div class="fields">${core.map(k=>field(m,k)).join("")}</div>
         <div class="address" data-address="${i}">正在计算总线地址…</div>
-        ${extra.length?`<details class="advanced"><summary>${m.driver==="dji"?"速度环 PID":m.driver==="dm_group"?"标定与控制参数":"量程与限制"}</summary>
+        ${extra.length?`<details class="advanced"><summary>${m.driver==="dji"?(m.mode==="speed"?"减速比与速度环 PID":"反馈减速比"):m.driver==="dm_group"?"标定与控制参数":"量程与限制"}</summary>
           <div class="fields">${extra.map(k=>field(m,k)).join("")}</div></details>`:""}
       </div>`:""}
     </article>`;
@@ -577,7 +630,9 @@ $("motors").onclick = e => {
   if(action==="toggle") { active=active===i?-1:i; renderMotors(); }
   if(action==="duplicate") insert(m.driver,m.bus,m);
   if(action==="remove") {
-    removed={i,m};
+    const bound=cfg.chassis?.wheels.filter(w=>w.axis===m.name) || [];
+    for (const w of bound) w.axis="";
+    removed={i,m,bound};
     cfg.motors.splice(i,1);
     active=active===i?-1:active>i?active-1:active;
     renderMotors();change(0);
@@ -587,6 +642,7 @@ $("motors").onclick = e => {
     undo.onclick=()=>{
       if(busy || !removed) return;
       cfg.motors.splice(removed.i,0,removed.m);
+      for (const w of removed.bound) if (!w.axis) w.axis=removed.m.name;
       active=removed.i;filter="";removed=null;
       $("toast").hidden=true;renderMotors();change(0);
     };
@@ -597,6 +653,7 @@ $("motors").oninput = e => {
   const node=e.target, key=node.dataset.key;
   if(!key) return;
   const article=node.closest("article"), m=cfg.motors[Number(article.dataset.i)];
+  const old=m[key];
   m[key]=node.type==="number" ? (node.value==="" ? null : Number(node.value)) : node.value;
   if(key==="mode") {
     delete m.limit;
@@ -608,8 +665,22 @@ $("motors").oninput = e => {
     choose(busKey(m.bus),true);
     if(filter) filter=m.bus;
   }
-  if(key==="name") article.querySelector(".motor-name").textContent=m.name || "未命名";
-  if(key==="id") article.querySelector(".model span").textContent=m.id;
+  if(key==="model" && m.driver==="dji") m.gear_ratio=manifest.drivers.dji.ratios[m.model];
+  if(key==="name") {
+    article.querySelector(".motor-name").textContent=m.name || "未命名";
+    if (cfg.chassis) {
+      // 同一次输入中先清空再键入新名称时，也保留原来的轮位。
+      if (old && cfg.motors.every(x=>x===m || x.name!==old))
+        node.boundWheels=cfg.chassis.wheels.filter(w=>w.axis===old);
+      for (const w of node.boundWheels || []) if (w.axis===old) w.axis=m.name;
+      renderDeployment();
+    }
+  }
+  if(key==="limit") wheelSummary();
+  if(key==="id") {
+    article.querySelector(".model span").textContent=m.id;
+    if (cfg.chassis) renderDeployment();
+  }
   if(node.tagName==="SELECT") renderMotors();
   change();
 };
@@ -660,19 +731,24 @@ function showPath() {
     return;
   }
   const path=$("directory").value.trim().replace(/[/\\]+$/,"");
-  $("dest").textContent=revision?"已加载 project_config.json":path?"将创建 "+path+"\\"+cfg.project_name:"请输入绝对路径";
+  const separator=path.startsWith("/")?"/":"\\";
+  $("dest").textContent=revision?"已加载 project_config.json":path?"将创建 "+path+separator+cfg.project_name:"请输入绝对路径";
 }
-function setProject(config,folder,rev="") {
+function setProject(config,folder,rev="",legacy=false) {
+  legacyBase=legacy;
   cfg=clone(config);revision=rev;dirty=!rev;
   removed=null;$("toast").hidden=true;
   $("projectName").value=cfg.project_name;
   $("directory").value=folder;
   $("directory").readOnly=$("projectName").readOnly=!!rev;
+  $("copyProject").hidden=!rev;
   $("mode").textContent=rev?"已加载":"新建工程";
   if (web) $("mode").textContent="浏览器版";
   $("pathLabel").textContent=rev?"当前工程目录":"导出到父目录";
   $("scope").textContent=web?web.scope:rev?"增量生成只替换 project_config.json 和 3_Generated 下的三个文件。4_Task 保持原样。":
     "首次导出完整固件工程。后续生成只更新配置和生成文件，保留 4_Task 下的手写代码。";
+  if (legacyBase) $("scope").textContent="旧配置已换算为输出轴 rad/s。请核对减速比，"+(web?
+    "下载完整工程，后续导入新工程的配置即可生成增量包。":"选择“另存为新工程”，迁移手写任务时核对转速。");
   message("");$("logButton").hidden=true;
   showPath();showBus("");verify(0);
 }
@@ -683,7 +759,7 @@ function start(empty) {
   $("newDialog").close();
   const base=clone(manifest.default_config || {schema_version:manifest.schema_version,modules:[],motors:[]});
   base.project_name="My_DM02";
-  if(empty) {base.modules=[];base.motors=[]}
+  if(empty) {base.modules=[];base.motors=[];delete base.remote;delete base.chassis}
   setProject(base,manifest.default_directory);
 }
 $("empty").onclick=()=>start(true);
@@ -701,7 +777,7 @@ $("loadForm").onsubmit=async e=>{
   try {
     const p=await api("load",{directory:$("loadPath").value});
     $("loadDialog").close();
-    setProject(p.config,p.directory,p.revision);
+    setProject(p.config,p.directory,p.revision,p.migrated);
     toast("已加载 "+cfg.project_name);
   } catch(err) { $("loadError").textContent=err.message; }
   finally {form.inert=false}
@@ -744,7 +820,9 @@ async function init() {
   if(!manifest.default_config) $("example").textContent="示例配置缺失或无效";
   else if(manifest.default_config.motors.length!==3) $("example").textContent="框架默认配置";
   renderModules();
+  wireDeployment();
   $("newBus").innerHTML=manifest.buses.map(b=>`<option value="${b}">${busKey(b).toUpperCase()}</option>`).join("");
+  $("driveBus").innerHTML=$("newBus").innerHTML;
   $("add").onclick=openAdd;
   $("drivers").innerHTML=Object.entries(manifest.drivers).map(([k,v])=>
     `<button data-kind="${k}">${esc(v.label)}<small>${Object.keys(v.modes).length} 种控制模式</small></button>`).join("");

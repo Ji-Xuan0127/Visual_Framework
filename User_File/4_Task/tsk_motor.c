@@ -6,10 +6,11 @@
 
 #ifndef DM02_GENERATED
 /* 不使用配置器时沿用原三轴示例。生成工程的实例表见 3_Generated/app_generated.c。 */
-static alg_pid_t speed_pid = { .kp = 1.0f, .integral_limit = 200.0f, .output_limit = 800.0f };
+static alg_pid_t speed_pid = { .kp = 183.37713f, .integral_limit = 200.0f, .output_limit = 800.0f };
 const motor_config_t motor_configs[AXIS_COUNT] = {
     [AXIS_DJI] = { .name = "dji", .kind = MOTOR_DJI, .bus = CAN_BUS_3, .period_ms = 1,
-        .limit = 500, .tx_id = 0x200, .rx_id = 0x201, .dji = {DJI_M3508, 1}, .speed_pid = &speed_pid },
+        .limit = 2.7266213f, .tx_id = 0x200, .rx_id = 0x201,
+        .dji = {DJI_M3508, 1, DJI_M3508_RATIO}, .speed_pid = &speed_pid },
     [AXIS_DM] = { .name = "dm", .kind = MOTOR_DM, .bus = CAN_BUS_2, .period_ms = 1,
         .limit = 0.3f, .tx_id = 1, .rx_id = 0, .dm = DM_J4310_CONFIG(1, 0, DM_MODE_MIT) },
     [AXIS_HT] = { .name = "ht", .kind = MOTOR_HT, .bus = CAN_BUS_1, .period_ms = 10,
@@ -62,6 +63,35 @@ bool motor_online(motor_axis_t axis, uint32_t now_ms)
            now_ms - state[axis].rx_ms < RX_TIMEOUT_MS;
 }
 
+bool motor_read_motion(motor_axis_t axis, uint32_t now_ms, motor_motion_t *out)
+{
+    if (!out) {
+        return false;
+    }
+    *out = (motor_motion_t){0};
+    if (!motor_online(axis, now_ms)) {
+        return false;
+    }
+    const motor_feedback_t *fb = &state[axis].fb;
+    switch (motor_configs[axis].kind) {
+    case MOTOR_DJI:
+        *out = (motor_motion_t){fb->dji.position_rad, fb->dji.velocity_rad_s};
+        break;
+    case MOTOR_DM:
+        *out = (motor_motion_t){fb->dm.position_rad, fb->dm.velocity_rad_s};
+        break;
+    case MOTOR_DM_GROUP:
+        *out = (motor_motion_t){fb->dm_group.position_rad, fb->dm_group.velocity_rad_s};
+        break;
+    case MOTOR_HT:
+        *out = (motor_motion_t){fb->ht.position_rad, fb->ht.velocity_rad_s};
+        break;
+    default:
+        return false;
+    }
+    return true;
+}
+
 bool motor_armed(motor_axis_t axis)
 {
     return (unsigned)axis < AXIS_COUNT && state[axis].armed;
@@ -112,7 +142,11 @@ static bool decode(const motor_config_t *cfg, const can_rx_t *rx, motor_feedback
         if (rx->received_ms - cfg->group_ctrl->last_rx_ms >= RX_TIMEOUT_MS) {
             cfg->group_ctrl->has_feedback = false;
         }
-        return dm_group_update(cfg->group_ctrl, &fb->dm_group, rx->received_ms);
+        if (!dm_group_update(cfg->group_ctrl, &fb->dm_group, rx->received_ms)) {
+            return false;
+        }
+        fb->dm_group.position_rad = cfg->group_ctrl->position_rad;
+        return true;
 #endif
 #if APP_USE_HT
     case MOTOR_HT:
@@ -146,6 +180,7 @@ void motor_on_rx(can_bus_t bus, const can_rx_t *rx)
         }
         if (gap && cfg->kind == MOTOR_DJI) {
             s->fb.dji.travel_ticks = 0;
+            s->fb.dji.position_rad = 0.0f;
         }
         if (s->armed && (gap || (cfg->kind == MOTOR_DM && s->fb.dm.status != DM_STATUS_ENABLED)
                          || s->fb.ht_fault)) {
@@ -283,7 +318,7 @@ static bool calculate_slot(motor_axis_t axis, uint32_t now_ms, int32_t *raw)
     if (cfg->kind == MOTOR_DJI) {
         float output = s->target;
 #if APP_DJI_PID
-        if (cfg->speed_pid && !alg_pid_step(cfg->speed_pid, s->target, s->fb.dji.speed_rpm,
+        if (cfg->speed_pid && !alg_pid_step(cfg->speed_pid, s->target, s->fb.dji.velocity_rad_s,
                                              elapsed * 0.001f, &output)) {
             return false;
         }

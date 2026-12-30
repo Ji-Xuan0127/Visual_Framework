@@ -26,7 +26,7 @@ bool dm_group_online(const dm_group_control_t *ctrl, uint32_t now_ms)
 
 bool dm_group_update(dm_group_control_t *ctrl, const dm_group_feedback_t *fb, uint32_t rx_ms)
 {
-    if (!ctrl || !fb || fb->encoder >= 8192 || !valid_scale(ctrl)) {
+    if (!ctrl || !fb || fb->encoder >= 8192 || !isfinite(fb->velocity_rad_s) || !valid_scale(ctrl)) {
         return false;
     }
 
@@ -50,7 +50,7 @@ bool dm_group_update(dm_group_control_t *ctrl, const dm_group_feedback_t *fb, ui
     ctrl->total_ticks += delta;
     ctrl->previous_encoder = fb->encoder;
     ctrl->position_rad = (float)ctrl->total_ticks * (TAU / 8192.0f);
-    ctrl->velocity_rad_s = fb->speed_raw * (TAU / 6000.0f); /* 0.01 rpm 转 rad/s */
+    ctrl->velocity_rad_s = fb->velocity_rad_s;
     ctrl->torque_nm = torque;
     ctrl->last_rx_ms = rx_ms;
     ctrl->has_feedback = true;

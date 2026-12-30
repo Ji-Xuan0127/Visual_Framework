@@ -2,6 +2,7 @@
 
 import copy
 import hashlib
+import math
 import os
 from pathlib import Path
 import subprocess
@@ -16,7 +17,7 @@ from validation import DRIVERS, validate
 
 BUILD = "--build" in sys.argv
 HOST = "--host" in sys.argv
-MINIMAL = dict(schema_version=1, project_name="Small", modules=[], motors=[])
+MINIMAL = dict(schema_version=2, project_name="Small", modules=[], motors=[])
 
 
 def motor(name, driver, bus, number, **options):
@@ -29,9 +30,9 @@ def motor(name, driver, bus, number, **options):
                 **(preset[driver] | options))
 
 
-MULTI = dict(schema_version=1, project_name="Chassis", modules=["can1", "can2", "can3",
+MULTI = dict(schema_version=2, project_name="Chassis", modules=["can1", "can2", "can3",
              "sbus", "bmi088", "w25q64", "usb", "uart7"], motors=[
-    motor("left", "dji", 1, 1),
+    motor("left", "dji", 1, 1, kp=200),
     motor("right", "dji", 1, 2, mode="raw", model="DJI_M2006"),
     motor("pitch", "dm", 2, 1),
     motor("yaw", "dm", 2, 2, master_id="0x10", mode="DM_MODE_POS_VEL"),
@@ -43,6 +44,59 @@ MULTI = dict(schema_version=1, project_name="Chassis", modules=["can1", "can2", 
     motor("b", "dm_group", 3, 4, mode="DM_GROUP_POSITION"),
     motor("c", "dm_group", 3, 6, mode="DM_GROUP_VELOCITY"),
 ])
+
+
+CHASSIS = gen.read_config(gen.HERE / "examples/RC_Chassis.json")
+
+
+def direct_drive():
+    cfg = copy.deepcopy(CHASSIS)
+    cfg["chassis"]["heading"] = False
+    cfg["chassis"]["wheels"][2]["direction"] = -1
+    cfg["motors"][2]["limit"] = 1.0
+    return cfg
+
+
+def mixed_drive():
+    cfg = copy.deepcopy(CHASSIS)
+    cfg["project_name"] = "Mixed"
+    cfg["chassis"]["heading"] = False
+    cfg["modules"].extend(["can2", "can3"])
+    cfg["motors"] = [
+        motor("wheel_1", "dji", 1, 1, limit=2, kp=100),
+        motor("wheel_2", "dm", 2, 2, mode="DM_MODE_VELOCITY", limit=2),
+        motor("wheel_3", "dm_group", 3, 1, mode="DM_GROUP_VELOCITY", limit=2),
+        motor("wheel_4", "ht", 3, 1, period_ms=1, limit=2),
+    ]
+    return cfg
+
+
+def invalid_deployments():
+    for key, changes in (
+        ("remote", dict(swa=1)), ("remote", dict(swa=17)), ("remote", dict(left_x=0)),
+        ("remote", dict(swb_dir=False)), ("remote", dict(right_x_mid=2048)),
+        ("remote", dict(dead_zone=730)), ("remote", dict(timeout_ms=101)),
+        ("remote", dict(angle_scale=None)), ("remote", dict(swa_dir=0)),
+        ("chassis", dict(wheel_distance_mm=-1)), ("chassis", dict(wheel_radius_mm=0)),
+        ("chassis", dict(v_max_m_s=True)), ("chassis", dict(w_max_rad_s=0)),
+        ("chassis", dict(wheel_max_rad_s=0)), ("chassis", dict(heading=1)),
+        ("chassis", dict(wheels=[])), ("chassis", dict(wheels=[{"axis": "wheel_1"}]*4)),
+        ("chassis", dict(wheels=[None]*4)), ("chassis", dict(typo="1")),
+    ):
+        cfg = copy.deepcopy(CHASSIS)
+        cfg[key].update(changes)
+        yield cfg
+    for field, bad in (("axis", "missing"), ("direction", 0), ("axis", []), ("other", 0)):
+        cfg = copy.deepcopy(CHASSIS)
+        cfg["chassis"]["wheels"][0][field] = bad
+        yield cfg
+    cfg = copy.deepcopy(CHASSIS)
+    cfg["motors"][0] = motor("wheel_1", "dji", 1, 1, mode="raw")
+    yield cfg
+    yield dict(CHASSIS, schema_version=1)
+    yield dict(MINIMAL, remote={})
+    yield dict(MINIMAL, chassis={})
+    yield dict(MINIMAL, modules=["remote"], remote=None)
 
 
 def hashes(root):
@@ -61,6 +115,39 @@ class Rules(unittest.TestCase):
         self.assertEqual(report["frames"][7]["rx_extended"], [False, True])
         self.assertEqual(report["frames"][10]["tx_id"], 0x4FE)
         self.assertEqual(gen.render(report["config"]), gen.render(MULTI))
+
+    def test_legacy_radians(self):
+        for model, ratio in (("DJI_M3508", 3591/187), ("DJI_M2006", 36), ("DJI_GM6020_CURRENT", 1)):
+            old = motor("rotor", "dji", 1, 1, model=model, kp=2, ki=1.1, kd=0.2, limit=500)
+            cfg = dict(MINIMAL, schema_version=1, modules=["can1"], motors=[old])
+            report = validate(cfg)
+            self.assertTrue(report["migrated"])
+            converted = report["config"]
+            self.assertEqual(converted["schema_version"], 2)
+            axis = converted["motors"][0]
+            self.assertAlmostEqual(axis["gear_ratio"], ratio)
+            self.assertAlmostEqual(axis["limit"], 500*math.tau/(60*ratio))
+            for k in ("kp", "ki", "kd"):
+                self.assertAlmostEqual(axis[k]*axis["limit"], old[k]*old["limit"])
+            self.assertEqual(gen.render(converted), gen.render(cfg))
+            self.assertEqual(old["limit"], 500)
+        self.assertFalse(validate(dict(converted, schema_version=1))["ok"])
+
+    def test_deployment(self):
+        report = validate(CHASSIS)
+        self.assertTrue(report["ok"], report["errors"])
+        self.assertTrue({"uart5","uart7","serial","sbus","remote","chassis","pid","dji",
+                         "hwt101ct"} <= set(report["enabled"]))
+        self.assertEqual(report["config"], CHASSIS)
+        self.assertNotIn("uart7", validate(direct_drive())["enabled"])
+        cfg = dict(MINIMAL, modules=["remote"])
+        self.assertEqual(validate(cfg)["config"]["remote"], CHASSIS["remote"])
+        self.assertNotIn("chassis", validate(cfg)["enabled"])
+        for item in invalid_deployments():
+            with self.subTest(item=item):
+                self.assertFalse(validate(item)["ok"])
+                with self.assertRaises(gen.ConfigError):
+                    gen.render(item)
 
     def test_conflicts(self):
         a = motor("a", "dji", 1, 1)
@@ -165,6 +252,14 @@ class Export(unittest.TestCase):
             gen.generate(MINIMAL, self.base)
         self.assertEqual(hashes(task), previous)
 
+    def test_legacy_base(self):
+        target = self.create(MINIMAL)
+        (target / "User_File/app_options.h").write_text("/* v1 */", encoding="utf-8")
+        before = hashes(target)
+        with self.assertRaisesRegex(gen.ConfigError, "旧版"):
+            gen.generate(MINIMAL, target, update=True, revision=gen.load_project(target)["revision"])
+        self.assertEqual(before, hashes(target))
+
     def test_bad_export_does_not_write(self):
         self.cfg["motors"][1]["id"] = 1
         with self.assertRaises(gen.ConfigError):
@@ -257,6 +352,48 @@ class Export(unittest.TestCase):
             self.assertEqual(0, run.returncode, gen._decode(run.stdout + run.stderr)[-2400:])
         self.assertTrue((minimal / "build/Release/Small.elf").is_file())
         self.assertEqual(before, hashes(task))
+
+    @unittest.skipUnless(BUILD, "加 --build 构建底盘固件")
+    def test_arm_chassis(self):
+        target = self.create(CHASSIS)
+        before = hashes(target / gen.TASK)
+        for cfg, preset in [(CHASSIS, "Release"), (direct_drive(), "Debug"),
+                            (dict(MINIMAL, project_name="RC_Chassis", modules=["remote"]), "Debug")]:
+            loaded = gen.load_project(target)
+            result = gen.generate(cfg, target, update=True, revision=loaded["revision"])
+            self.assertEqual(hashes(target / gen.TASK), before)
+            self.assertEqual(len(result["managed"]), 4)
+            build = gen.build_project(target, preset)
+            self.assertTrue(build["ok"], build["log"][-3000:])
+            self.assertNotIn("warning:", build["log"].lower())
+            commands = (target / "build" / preset / "compile_commands.json").read_text(encoding="utf-8")
+            self.assertIn("dvc_remote.c", commands)
+            self.assertEqual("tsk_chassis_action.c" in commands, "chassis" in cfg)
+            self.assertEqual("dvc_hwt101ct.c" in commands, cfg.get("chassis", {}).get("heading", False))
+
+    @unittest.skipUnless(HOST, "加 --host 模拟底盘主循环")
+    def test_host_chassis(self):
+        for cfg in (CHASSIS, dict(direct_drive(), project_name="Direct"), mixed_drive()):
+            mixed = cfg["project_name"] == "Mixed"
+            project = self.create(cfg)
+            user = project / "User_File"
+            (project / "iwdg.h").write_text(
+                "#define hiwdg1 0\n#define HAL_IWDG_Refresh(p) (0)\n", encoding="utf-8")
+            sources = [user / gen.GENERATED.name / "app_generated.c",
+                       user / "4_Task/tsk_motor.c"]
+            if not mixed:
+                sources.append(user / "4_Task/tsk_background.c")
+            for key in validate(cfg)["enabled"]:
+                if key not in ("board", "timestamp", "can", "serial"):
+                    sources.extend(user / p for p in gen.MODULES[key]["files"] if p.endswith(".c"))
+            test = "chassis_mixed_test.c" if mixed else "chassis_test.c"
+            exe = project / "test-chassis.exe"
+            subprocess.run(["gcc", "-std=c11", "-DDM02_GENERATED", "-Wall", "-Wextra", "-Werror",
+                            "-I" + str(project),
+                            *["-I" + str(p) for p in sorted({p.parent for p in user.rglob("*.h")})],
+                            str(Path(__file__).with_name(test)), *map(str, sources),
+                            "-o", str(exe), "-lm"], check=True)
+            subprocess.run([str(exe)], check=True, cwd=project)
 
     @unittest.skipUnless(HOST, "加 --host 运行桌面模拟 CAN")
     def test_host_motors(self):

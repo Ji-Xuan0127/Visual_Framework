@@ -83,6 +83,14 @@ bool dji_decode(const dji_config_t *cfg, const can_frame_t *frame, dji_feedback_
         return false;
     }
     const uint8_t *b = frame->data;
+    float ratio = cfg->gear_ratio;
+    if (ratio == 0.0f) {
+        ratio = cfg->model == DJI_M3508 ? DJI_M3508_RATIO :
+                cfg->model == DJI_M2006 ? DJI_M2006_RATIO : 1.0f;
+    }
+    if (!isfinite(ratio) || ratio < 0.0001f) {
+        return false;
+    }
     uint16_t encoder = (uint16_t)(((uint16_t)b[0] << 8) | b[1]);
     if (encoder >= 8192u) {
         return false;
@@ -101,7 +109,9 @@ bool dji_decode(const dji_config_t *cfg, const can_frame_t *frame, dji_feedback_
         fb->travel_ticks += delta;
     }
     fb->encoder = encoder;
-    fb->speed_rpm = signed_be(b + 2);
+    fb->speed_raw = signed_be(b + 2);
+    fb->position_rad = dji_position_rad(fb, ratio);
+    fb->velocity_rad_s = dji_velocity_rad_s(fb, ratio);
     fb->current_raw = signed_be(b + 4);
     fb->temperature_c = cfg->model == DJI_M2006 ? 0 : b[6];
     return true;
@@ -120,5 +130,5 @@ float dji_velocity_rad_s(const dji_feedback_t *fb, float ratio)
     if (!fb || !fb->initialized || !isfinite(ratio) || ratio <= 0.0f) {
         return NAN;
     }
-    return (float)fb->speed_rpm * (TAU / 60.0f) / ratio;
+    return (float)fb->speed_raw * (TAU / 60.0f) / ratio;
 }

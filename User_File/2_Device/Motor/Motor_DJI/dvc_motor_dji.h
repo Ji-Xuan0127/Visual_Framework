@@ -15,6 +15,7 @@ typedef enum {
 typedef struct {
     dji_model_t model;
     uint8_t id;         /* 电调拨码/设置的编号，从 1 开始，不是 CAN ID */
+    float gear_ratio;   /* 转子 / 输出轴；0 采用该型号原装减速比 */
 } dji_config_t;
 
 typedef struct {
@@ -28,7 +29,9 @@ bool dji_group_build(const dji_command_t *commands, size_t count, can_frame_t *o
 
 typedef struct {
     uint16_t encoder;      /* 电机转子单圈绝对刻度 0~8191 */
-    int16_t speed_rpm;     /* 减速箱之前的转子转速 */
+    int16_t speed_raw;     /* CAN 原始刻度，仅用于协议换算 */
+    float position_rad;    /* 输出轴相对首帧的多圈位置 */
+    float velocity_rad_s;  /* 输出轴角速度 */
     int16_t current_raw;   /* 不同电调的反馈电流单位不同，保留原始值 */
     uint8_t temperature_c; /* C610 不提供温度，固定为 0 */
     int64_t travel_ticks;  /* 从第一帧开始累计的相对位移，8192 刻度/转 */

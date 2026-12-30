@@ -21,7 +21,7 @@ function createPages(manifest) {
     return v;
   }
 
-  function normalize(raw) {
+  function normalize(raw,legacy) {
     if (!obj(raw)) fail("实例必须是对象");
     const {name,bus,driver,mode}=raw;
     if (!match(fields.name.pattern,name) || name.toUpperCase()==="COUNT")
@@ -30,6 +30,10 @@ function createPages(manifest) {
     if (typeof driver!=="string" || !own(drivers,driver)) fail("未选择有效的电机驱动");
     const spec=drivers[driver], m={name,bus,driver};
     if (typeof mode!=="string" || !own(spec.modes,mode)) fail("控制模式无效");
+    if (legacy && driver==="dji") {
+      if (own(raw,"gear_ratio")) fail("旧版配置没有大疆减速比，使用输出轴 rad/s 请设 schema_version 为 2");
+      if (mode==="speed") raw={limit:500,kp:1,...raw};
+    }
     const keys=[...spec.fields,...(spec.modes_extra[mode]||[])];
     for (const k of Object.keys(raw))
       if (![...keys,"driver","bus","name","tx_id","rx_id"].includes(k)) fail("当前模式不接受参数 "+k);
@@ -41,7 +45,7 @@ function createPages(manifest) {
       } else {
         if ((k==="id" || k==="master_id") && !own(raw,k)) fail("请填写"+f.label);
         const fallback = k==="limit" ? spec.limits[mode][0] : k==="period_ms" ? spec.period_ms :
-          spec.defaults?.[k] ?? f.default;
+          k==="gear_ratio" && driver==="dji" ? spec.ratios[m.model] : spec.defaults?.[k] ?? f.default;
         m[k]=number(k,own(raw,k)?raw[k]:fallback);
       }
     }
@@ -49,6 +53,11 @@ function createPages(manifest) {
     if (m.id>max) fail("电机编号超出 1 至 "+max+" 的范围");
     if (mode!=="HT_BRAKE" && m.limit<=0) fail("目标限幅必须大于 0");
     if (driver==="dji") {
+      if (legacy && mode==="speed") {
+        const factor=2*Math.PI/(60*m.gear_ratio);
+        m.limit=number("limit",m.limit*factor);
+        for (const k of ["kp","ki","kd"]) m[k]=number(k,m[k]/factor);
+      }
       const scale=({DJI_M2006:10000,DJI_GM6020_VOLTAGE:25000})[m.model]??16384;
       if ((mode==="raw"?m.limit:m.output_limit)>scale) fail("控制量或 PID 输出限幅不能大于 "+scale);
     } else if (driver==="dm") {
@@ -87,11 +96,51 @@ function createPages(manifest) {
     return {bus,tx_id,rx_id,tx_extended,rx_extended,query_id,family,slot};
   }
 
+  function deployment(key,raw,motors) {
+    const spec=manifest.deployment[key], values={};
+    if (!obj(raw) || Object.keys(raw).some(k=>!own(spec,k) && !(key==="chassis" && k==="wheels")))
+      fail("请检查配置字段");
+    for (const [k,f] of Object.entries(spec)) {
+      const v=own(raw,k)?raw[k]:f.default;
+      if (f.type==="channel") {
+        if (!Number.isInteger(v) || v<1 || v>16) fail(f.label+" 通道须为 1 至 16");
+      } else if (f.type==="direction") {
+        if (![1,-1].includes(v)) fail(f.label+" 须为 +1 或 -1");
+      } else if (f.type==="boolean") {
+        if (typeof v!=="boolean") fail(f.label+" 须为布尔值");
+      } else if (!Number.isFinite(v) || v<f.min || v>f.max || (f.type==="integer" && !Number.isInteger(v))) {
+        fail(f.label+" 应为 "+f.min+" 至 "+f.max+" 的"+(f.type==="integer"?"整数":"数值"));
+      }
+      values[k]=v;
+    }
+    if (key==="remote") {
+      const channels=Object.keys(spec).filter(k=>spec[k].type==="channel").map(k=>values[k]);
+      if (new Set(channels).size!==channels.length) fail("遥控通道重复，请为各功能分配独立通道");
+      if (values.dead_zone>=values.stick_range) fail("死区必须小于摇杆单侧量程");
+      return values;
+    }
+    if (!Array.isArray(raw.wheels) || raw.wheels.length!==4) fail("需要按原轮序绑定四台速度模式电机");
+    const seen=new Set();
+    values.wheels=raw.wheels.map((wheel,i)=>{
+      const label="轮 "+(i+1);
+      if (!obj(wheel) || Object.keys(wheel).some(k=>!["axis","direction"].includes(k))) fail(label+" 配置无效");
+      const {axis,direction=1}=wheel, motor=motors.find(m=>m.name===axis);
+      if (!motor) fail(label+" 未绑定有效电机");
+      if (seen.has(axis)) fail(label+" 重复绑定 "+axis);
+      if (!manifest.deployment.velocity_modes.includes(motor.mode)) fail(label+" 的 "+axis+" 需要速度模式");
+      if (![1,-1].includes(direction)) fail(label+" 方向须为 +1 或 -1");
+      seen.add(axis);
+      return {axis,direction};
+    });
+    return values;
+  }
+
   function validate(input) {
     const errors=[], frames=[], used=new Map(), names=new Set(), groups=new Map();
     const result={ok:false,errors,frames,enabled:[],added:[]};
-    if (!obj(input) || input.schema_version!==manifest.schema_version ||
-        Object.keys(input).some(k=>!["schema_version","project_name","modules","motors"].includes(k)))
+    const legacy=input?.schema_version===1;
+    if (!obj(input) || (!legacy && input.schema_version!==manifest.schema_version) ||
+        Object.keys(input).some(k=>!["schema_version","project_name","modules","motors","remote","chassis"].includes(k)))
       errors.push("配置文件格式或版本不正确");
     const {project_name,modules:requested,motors:instances}=input||{};
     if (!match(manifest.project.pattern,project_name) || reserved.test(project_name))
@@ -106,7 +155,7 @@ function createPages(manifest) {
     instances.forEach((raw,i)=>{
       frames.push(null);
       try {
-        const m=normalize(raw), {bus,driver,name}=m, key=name.toUpperCase();
+        const m=normalize(raw,legacy), {bus,driver,name}=m, key=name.toUpperCase();
         motors.push(m);
         enabled.add(driver);
         for (const k of drivers[driver].dependencies?.[m.mode]||[]) enabled.add(k);
@@ -142,14 +191,25 @@ function createPages(manifest) {
         errors.push("电机 "+(i+1)+" "+(typeof raw?.name==="string"?raw.name:"")+" · "+err.message);
       }
     });
+    const setup={};
+    if (legacy && ["chassis","remote","hwt101ct"].some(k=>enabled.has(k)))
+      errors.push("底盘与遥控模块需要 schema_version 2");
+    for (const k of ["chassis","remote"]) {
+      if (enabled.has(k) || (k==="remote" && enabled.has("chassis"))) {
+        try {
+          setup[k]=deployment(k,own(input,k)?input[k]:{},motors);
+          if (setup[k].heading) enabled.add("hwt101ct");
+        } catch (err) { errors.push(modules[k].label+" · "+err.message); }
+      } else if (own(input,k)) errors.push("请启用 "+modules[k].label+" 或移除对应配置");
+    }
     for (const k of enabled) {
       if (modules[k].available===false) errors.push(modules[k].reason);
       for (const dep of modules[k].depends) enabled.add(dep);
     }
     result.enabled=catalog.filter(k=>enabled.has(k));
     result.added=result.enabled.filter(k=>!requested.includes(k) && !modules[k].required);
-    if (!errors.length) Object.assign(result,{ok:true,groups:[...groups.values()],config:{
-      schema_version:manifest.schema_version,project_name,modules:catalog.filter(k=>requested.includes(k)),motors}});
+    if (!errors.length) Object.assign(result,{ok:true,migrated:legacy,groups:[...groups.values()],config:{
+      schema_version:manifest.schema_version,project_name,modules:catalog.filter(k=>requested.includes(k)),motors,...setup}});
     return result;
   }
   // 与 Jinja2 模板同步，包含注释和换行，方便下载后切换到本地配置器。
@@ -168,7 +228,7 @@ function createPages(manifest) {
       "target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE DM02_GENERATED=1)");
     const header=[
       "/* 自动生成，修改工程根目录的 project_config.json 后请重新生成。 */",
-      "#ifndef DM02_APP_CONFIG_H","#define DM02_APP_CONFIG_H","",
+      "#ifndef DM02_APP_CONFIG_H","#define DM02_APP_CONFIG_H","#define APP_CONFIG_VERSION "+config.schema_version,"",
       ...all.map(k=>"#define APP_USE_"+k.toUpperCase()+" "+Number(use(k))),"",
       "/* 位序分别与 can_bus_t、serial_port_t 保持一致。 */",
       "#define APP_CAN_MASK "+mask(s=>s.bus?1<<manifest.buses.indexOf(s.bus):0)+"u",
@@ -180,7 +240,12 @@ function createPages(manifest) {
     ];
     const code=[
       "/* 自动生成。此处只分配静态实例，不会在上电时解锁或发送控制指令。 */",
-      '#include "app_config.h"','#include "drv_serial.h"','#include "tsk_motor.h"',""
+      '#include "app_config.h"','#include "drv_serial.h"','#include "tsk_motor.h"',
+      ...(use("remote")?['#include "dvc_remote.h"']:[]),
+      ...(use("chassis")?['#include "chassis.h"']:[]),"",
+      "#if DM02_CONFIG_VERSION != APP_CONFIG_VERSION",
+      '#error "Use a matching firmware base for output-shaft rad/s"',
+      "#endif",""
     ];
     if (!use("serial")) code.push(
       "/* Cube USB 仍引用接收入口。关闭 Serial 时不分配通信队列，丢弃上行字节。 */",
@@ -212,7 +277,7 @@ function createPages(manifest) {
         `        .tx_id = ${fmt(a.tx_id)}u, .rx_id = ${fmt(a.rx_id)}u,`);
       switch (m.driver) {
         case "dji":
-          code.push(`        .dji = { .model = ${m.model}, .id = ${m.id} },`);
+          code.push(`        .dji = { .model = ${m.model}, .id = ${m.id}, .gear_ratio = ${cf(m.gear_ratio)} },`);
           if (m.mode==="speed") code.push(`        .speed_pid = &app_pid_${m.name},`);
           break;
         case "dm":
@@ -238,6 +303,21 @@ function createPages(manifest) {
       for (const g of groups) code.push(
         `    { .bus = ${g.bus}, .kind = MOTOR_${g.driver.toUpperCase()}, .number = ${g.number},`,
         "      .axes = { "+g.axes.map(x=>"AXIS_"+(x||"COUNT")).join(", ")+" } },");
+      code.push("};");
+    }
+    for (const key of ["remote","chassis"]) {
+      if (!use(key)) continue;
+      code.push("", "const "+key+"_config_t "+key+"_config = {");
+      for (const [k,f] of Object.entries(manifest.deployment[key])) {
+        const v=config[key][k];
+        code.push("    ."+k+" = "+(f.type==="number"?cf(v):v)+",");
+      }
+      if (key==="chassis") {
+        code.push("    .wheels = {");
+        for (const w of config.chassis.wheels)
+          code.push("        { .axis = AXIS_"+w.axis.toUpperCase()+", .direction = "+w.direction+" },");
+        code.push("    },");
+      }
       code.push("};");
     }
     return {

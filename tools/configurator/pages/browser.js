@@ -50,7 +50,7 @@ window.dm02Pages = (() => {
       // 增量包从空文件集开始，路径相对现有工程根目录，不携带任务骨架。
       const zip=fflate.zipSync(full?{[cfg.project_name]:files}:files,{level:4});
       download(cfg.project_name+(full?"":"-update")+".zip",zip,"application/zip");
-      message(full?"解压后用 CLion 打开含 CMakeLists.txt 的目录。":"将增量包解压至对应工程根目录。包内仅含 4 个托管文件。");
+      message(full?"解压后用 CLion 打开含 CMakeLists.txt 的目录。":"将增量包解压至同版本工程根目录。包内仅含 4 个托管文件。");
     } catch (err) {message(err.message,true)}
     finally {freeze(false)}
   }
@@ -75,8 +75,9 @@ window.dm02Pages = (() => {
         if (file.size>1024*1024) throw new Error("配置文件超过 1 MiB");
         const loaded=engine.validate(JSON.parse(await file.text()));
         if (!loaded.ok) throw new Error(loaded.errors.join("\n"));
-        setProject(loaded.config,"");
-        message("已加载 "+loaded.config.project_name+"。更新旧工程请下载增量包。");
+        setProject(loaded.config,"","",loaded.migrated);
+        message(loaded.migrated ? "旧配置已换算为输出轴 rad/s，请下载新版完整工程并迁移手写任务。" :
+          "已加载 "+loaded.config.project_name+"。增量包仅适用于同版底座。");
       } catch (err) {
         message("导入失败，当前配置已保留。\n"+err.message,true);
       } finally {

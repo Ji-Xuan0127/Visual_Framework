@@ -1,6 +1,7 @@
 /* 自动生成，修改工程根目录的 project_config.json 后请重新生成。 */
 #ifndef DM02_APP_CONFIG_H
 #define DM02_APP_CONFIG_H
+#define APP_CONFIG_VERSION 2
 
 #define APP_USE_BOARD 1
 #define APP_USE_TIMESTAMP 1
@@ -17,6 +18,9 @@
 #define APP_USE_UART10 1
 #define APP_USE_USB 1
 #define APP_USE_SBUS 1
+#define APP_USE_REMOTE 0
+#define APP_USE_HWT101CT 0
+#define APP_USE_CHASSIS 0
 #define APP_USE_BMI088 1
 #define APP_USE_W25Q64 1
 #define APP_USE_PID 1

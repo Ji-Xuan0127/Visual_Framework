@@ -2,6 +2,16 @@
 #include "app_config.h"
 #include "drv_serial.h"
 #include "tsk_motor.h"
+{% if 'remote' in enabled %}
+#include "dvc_remote.h"
+{% endif %}
+{% if 'chassis' in enabled %}
+#include "chassis.h"
+{% endif %}
+
+#if DM02_CONFIG_VERSION != APP_CONFIG_VERSION
+#error "Use a matching firmware base for output-shaft rad/s"
+#endif
 
 {% if 'serial' not in enabled %}
 /* Cube USB 仍引用接收入口。关闭 Serial 时不分配通信队列，丢弃上行字节。 */
@@ -40,7 +50,7 @@ const motor_config_t motor_configs[AXIS_COUNT] = {
         .period_ms = {{ m.get("period_ms", 1) }}, .limit = {{ m.limit | cf }},
         .tx_id = {{ frames[loop.index0].tx_id | hexid }}, .rx_id = {{ frames[loop.index0].rx_id | hexid }},
 {% if m.driver == 'dji' %}
-        .dji = { .model = {{ m.model }}, .id = {{ m.id }} },
+        .dji = { .model = {{ m.model }}, .id = {{ m.id }}, .gear_ratio = {{ m.gear_ratio | cf }} },
 {% if m.mode == 'speed' %}
         .speed_pid = &app_pid_{{ m.name }},
 {% endif %}
@@ -77,3 +87,19 @@ const motor_group_t motor_groups[APP_GROUP_COUNT] = {
 {% endfor %}
 };
 {% endif %}
+{% for key in ['remote', 'chassis'] if key in enabled %}
+
+const {{ key }}_config_t {{ key }}_config = {
+{% for field, spec in deployment[key].items() %}
+{% set value = config[key][field] %}
+    .{{ field }} = {{ value | cf if spec.type == 'number' else value | lower if spec.type == 'boolean' else value }},
+{% endfor %}
+{% if key == 'chassis' %}
+    .wheels = {
+{% for wheel in config.chassis.wheels %}
+        { .axis = AXIS_{{ wheel.axis | upper }}, .direction = {{ wheel.direction }} },
+{% endfor %}
+    },
+{% endif %}
+};
+{% endfor %}

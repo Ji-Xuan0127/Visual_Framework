@@ -1,6 +1,7 @@
 /* 自动生成，修改工程根目录的 project_config.json 后请重新生成。 */
 #ifndef DM02_APP_CONFIG_H
 #define DM02_APP_CONFIG_H
+#define APP_CONFIG_VERSION {{ config.schema_version }}
 
 {% for key in modules %}
 #define APP_USE_{{ key | upper }} {{ 1 if key in enabled else 0 }}

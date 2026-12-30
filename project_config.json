@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "project_name": "Visual_Framework",
   "modules": [
     "can1",
@@ -26,10 +26,11 @@
       "model": "DJI_M3508",
       "id": 1,
       "mode": "speed",
-      "limit": 500,
-      "kp": 1,
-      "ki": 0,
-      "kd": 0,
+      "limit": 2.7266213042852097,
+      "gear_ratio": 19.203208556149733,
+      "kp": 183.3771338961485,
+      "ki": 0.0,
+      "kd": 0.0,
       "integral_limit": 200,
       "output_limit": 800
     },

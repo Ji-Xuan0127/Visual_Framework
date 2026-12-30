@@ -1,0 +1,126 @@
+{
+  "schema_version": 2,
+  "project_name": "RC_Chassis",
+  "modules": [
+    "can1",
+    "chassis"
+  ],
+  "motors": [
+    {
+      "name": "wheel_1",
+      "bus": "CAN_BUS_1",
+      "driver": "dji",
+      "model": "DJI_M3508",
+      "id": 1,
+      "mode": "speed",
+      "limit": 45,
+      "gear_ratio": 19.203208556149733,
+      "kp": 819.2,
+      "ki": 3276.8,
+      "kd": 0,
+      "integral_limit": 1638.4,
+      "output_limit": 5461.333333
+    },
+    {
+      "name": "wheel_2",
+      "bus": "CAN_BUS_1",
+      "driver": "dji",
+      "model": "DJI_M3508",
+      "id": 2,
+      "mode": "speed",
+      "limit": 45,
+      "gear_ratio": 19.203208556149733,
+      "kp": 819.2,
+      "ki": 3276.8,
+      "kd": 0,
+      "integral_limit": 1638.4,
+      "output_limit": 5461.333333
+    },
+    {
+      "name": "wheel_3",
+      "bus": "CAN_BUS_1",
+      "driver": "dji",
+      "model": "DJI_M3508",
+      "id": 3,
+      "mode": "speed",
+      "limit": 45,
+      "gear_ratio": 19.203208556149733,
+      "kp": 819.2,
+      "ki": 3276.8,
+      "kd": 0,
+      "integral_limit": 1638.4,
+      "output_limit": 5461.333333
+    },
+    {
+      "name": "wheel_4",
+      "bus": "CAN_BUS_1",
+      "driver": "dji",
+      "model": "DJI_M3508",
+      "id": 4,
+      "mode": "speed",
+      "limit": 45,
+      "gear_ratio": 19.203208556149733,
+      "kp": 819.2,
+      "ki": 3276.8,
+      "kd": 0,
+      "integral_limit": 1638.4,
+      "output_limit": 5461.333333
+    }
+  ],
+  "chassis": {
+    "wheel_distance_mm": 353.88,
+    "wheel_radius_mm": 76,
+    "wheel_max_rad_s": 45,
+    "v_max_m_s": 3.42,
+    "w_max_rad_s": 3,
+    "heading": true,
+    "angle_kp": 1.5,
+    "gyro_kp": 0.8,
+    "angle_dead_rad": 0.017,
+    "wheels": [
+      {
+        "axis": "wheel_1",
+        "direction": 1
+      },
+      {
+        "axis": "wheel_2",
+        "direction": 1
+      },
+      {
+        "axis": "wheel_3",
+        "direction": 1
+      },
+      {
+        "axis": "wheel_4",
+        "direction": 1
+      }
+    ]
+  },
+  "remote": {
+    "right_x": 1,
+    "left_y": 2,
+    "right_y": 3,
+    "left_x": 4,
+    "vra": 5,
+    "vrb": 6,
+    "swa": 7,
+    "swb": 8,
+    "swc": 9,
+    "swd": 10,
+    "left_x_mid": 1027,
+    "left_y_mid": 1025,
+    "right_x_mid": 1025,
+    "right_y_mid": 1016,
+    "left_x_dir": -1,
+    "left_y_dir": 1,
+    "right_x_dir": 1,
+    "right_y_dir": 1,
+    "swa_dir": 1,
+    "swb_dir": 1,
+    "stick_range": 730,
+    "dead_zone": 15,
+    "switch_mid": 1024,
+    "timeout_ms": 100,
+    "angle_scale": 247.168263
+  }
+}

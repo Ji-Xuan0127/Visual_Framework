@@ -4,7 +4,7 @@
 #include <stdbool.h>
 
 /* 每个控制环使用一个独立实例。用指定成员初始化参数，其余成员置零。
- * 例如速度环的目标与反馈都用 rpm，输出可用电调的电流指令刻度。 */
+ * 例如速度环的目标与反馈都用 rad/s，输出可用电调的电流指令刻度。 */
 typedef struct {
     float kp, ki, kd;
     float integral_limit; /* 积分项的绝对上限，与输出同单位，0 表示关闭积分 */

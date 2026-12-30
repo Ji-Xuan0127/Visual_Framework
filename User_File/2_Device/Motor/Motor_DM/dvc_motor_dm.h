@@ -82,7 +82,8 @@ bool dm_group_build(uint8_t group, const int32_t raw_current[4], can_frame_t *ou
 
 typedef struct {
     uint16_t encoder; /* 0~8191，单圈原始值 */
-    int16_t speed_raw; /* 参考工程按 0.01 rpm/LSB 换算，使用前核对固件 */
+    float position_rad;   /* 解码时为单圈；任务层使用控制器累计的多圈值 */
+    float velocity_rad_s; /* 输出轴角速度 */
     int16_t current_ma;
     uint8_t rotor_temp_c;
     uint8_t mos_temp_c;

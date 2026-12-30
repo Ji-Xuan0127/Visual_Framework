@@ -1,7 +1,14 @@
 #ifndef DM02_TSK_BACKGROUND_H
 #define DM02_TSK_BACKGROUND_H
 
+#include "app_options.h"
 #include "bsp_bmi088.h"
+#if APP_USE_REMOTE
+#include "dvc_remote.h"
+#endif
+#if APP_USE_HWT101CT
+#include "dvc_hwt101ct.h"
+#endif
 #include "dvc_sbus.h"
 
 /* 供调试器和上层业务查看。读数有效性由各自标志决定，故障时不使用残留值。 */
@@ -12,6 +19,14 @@ typedef struct {
     float battery_v;
     bmi088_sample_t imu;
     sbus_t remote;
+#if APP_USE_REMOTE
+    remote_control_t controller;
+#endif
+    bool heading_online;
+#if APP_USE_HWT101CT
+    hwt101ct_t heading;
+    float heading_zero_rad;
+#endif
     uint32_t missed_ticks;   /* 主循环超出 1 ms 周期时累计漏掉的节拍 */
 } task_status_t;
 

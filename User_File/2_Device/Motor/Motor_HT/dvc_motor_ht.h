@@ -6,8 +6,8 @@
 /* 高擎 HTDW 经典 CAN，沿用 HT_Motor_Try 的站号、帧格式和输出轴单位。
  * 按电机铭牌及驱动固件选择，SDK 的两种标定使用不同力矩系数。 */
 typedef enum {
-    HT_4530 = 1,  /* HTDW-4530-02-CNE，40 rpm，2 N·m */
-    HT_5036       /* HTDW-5036-02-CNE，50 rpm，6 N·m */
+    HT_4530 = 1,  /* HTDW-4530-02-CNE，约 4.189 rad/s，2 N·m */
+    HT_5036       /* HTDW-5036-02-CNE，约 5.236 rad/s，6 N·m */
 } ht_model_t;
 
 typedef enum {

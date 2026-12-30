@@ -3,15 +3,19 @@
 #include "drv_serial.h"
 #include "tsk_motor.h"
 
-static alg_pid_t app_pid_dji = { .kp = 1.0f, .ki = 0.0f, .kd = 0.0f,
+#if DM02_CONFIG_VERSION != APP_CONFIG_VERSION
+#error "Use a matching firmware base for output-shaft rad/s"
+#endif
+
+static alg_pid_t app_pid_dji = { .kp = 183.3771338961485f, .ki = 0.0f, .kd = 0.0f,
         .integral_limit = 200.0f, .output_limit = 800.0f };
 
 const motor_config_t motor_configs[AXIS_COUNT] = {
     [AXIS_DJI] = {
         .name = "dji", .bus = CAN_BUS_3, .kind = MOTOR_DJI,
-        .period_ms = 1, .limit = 500.0f,
+        .period_ms = 1, .limit = 2.7266213042852097f,
         .tx_id = 0x200u, .rx_id = 0x201u,
-        .dji = { .model = DJI_M3508, .id = 1 },
+        .dji = { .model = DJI_M3508, .id = 1, .gear_ratio = 19.203208556149733f },
         .speed_pid = &app_pid_dji,
     },
     [AXIS_DM] = {
