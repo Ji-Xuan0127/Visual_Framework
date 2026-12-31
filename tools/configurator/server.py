@@ -86,6 +86,21 @@ def geometry_script():
     return FileResponse(HERE / "static/geometry.js", media_type="text/javascript")
 
 
+@app.get("/workspace.css")
+def workspace_style():
+    return FileResponse(HERE / "static/workspace.css", media_type="text/css")
+
+
+@app.get("/workspace.js")
+def workspace_script():
+    return FileResponse(HERE / "static/workspace.js", media_type="text/javascript")
+
+
+@app.get("/drawing.js")
+def drawing_script():
+    return FileResponse(HERE / "static/drawing.js", media_type="text/javascript")
+
+
 @app.get("/deployment.js")
 def deployment_script():
     return FileResponse(HERE / "static/deployment.js", media_type="text/javascript")

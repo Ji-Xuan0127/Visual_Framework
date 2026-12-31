@@ -52,7 +52,8 @@ const {manifest,cases}=JSON.parse(require("fs").readFileSync(0,"utf8"));
 const api=require("./engine.js")(manifest);
 // 直接调用配置面板绑定的事件，检查分组、单项和周期都能写回配置。
 const assert=require("node:assert/strict");
-const src=require("node:fs").readFileSync("../static/deployment.js","utf8");
+const src=["drawing","deployment","workspace"].map(name=>
+  require("node:fs").readFileSync("../static/"+name+".js","utf8")).join("\\n");
 const cfg=require("../examples/RC_Chassis.json");
 const nodes={}, $=id=>nodes[id]??={querySelector:()=>null};
 function choose(k,on) {
@@ -60,8 +61,22 @@ function choose(k,on) {
 }
 const geometry=require("../static/geometry.js");
 const ui=Function("manifest","cfg","$","choose","change","esc","ChassisGeometry","fillDefaults",
-  src+"\\nreturn {wireVofa,renderVofa,layoutConfig,bindLayout,fourthWheel}")(
+  src+"\\nreturn {wireVofa,renderVofa,layoutConfig,bindLayout,fourthWheel,layoutThumbnail,chassisDrawing,showPrecision}")(
     manifest,cfg,$,choose,()=>{},String,geometry,m=>m);
+// 预览全部布局不写回工程。各轮定位入口与轮数一致，缩略图和大图中没有失效坐标。
+const initial=JSON.stringify(cfg);
+for (const key of ["default","omni4","mecanum4","omni3","custom4","custom3"]) {
+  const count=key.endsWith("3")?3:4;
+  const preview=ui.layoutConfig(null,key,cfg.chassis.wheels.slice(0,count));
+  const small=ui.layoutThumbnail(key), plan=ui.chassisDrawing(preview);
+  assert(!/NaN|undefined|Infinity/.test(small+plan));
+  assert.equal((plan.match(/data-position=/g)||[]).length,count);
+}
+assert.equal(JSON.stringify(cfg),initial);
+const angle={valueAsNumber:Math.PI/4,value:String(Math.PI/4),parentElement:{dataset:{}}};
+ui.showPrecision(angle);
+assert.equal(angle.parentElement.dataset.short,"0.785398");
+assert.equal(Number(angle.value),Math.PI/4);
 ui.wireVofa();
 ui.renderVofa();
 assert(!$("enableVofa").disabled && $("vofaOptions").hidden);

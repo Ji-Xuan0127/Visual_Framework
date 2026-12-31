@@ -5,285 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>DM-MC02 Pure C · 工程配置器</title>
 <link rel="icon" href="data:,">
-<style>
-:root {
-  color-scheme: light;
-  --ink:#172a38; --sub:#566a77; --muted:#617783; --line:#dce4e8; --soft:#f4f7f8;
-  --accent:#006f63; --tint:#e7f6f1; --warn:#ad3a29; --radius:13px;
-  --mono:Consolas,"Cascadia Code",monospace;
-  font:14px/1.55 "Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif;
-  color:var(--ink); background:#f1f4f6;
-}
-* {box-sizing:border-box}
-body,h1,h2,h3,p {margin:0}
-button,input,select,textarea {font:inherit;color:inherit;min-width:0}
-button,select,summary,label:has(input[type=checkbox]) {cursor:pointer}
-button {
-  display:inline-flex;align-items:center;justify-content:center;gap:7px;font-weight:600;
-  background:white;border:1px solid #cfdbdf;border-radius:8px;min-height:36px;padding:7px 13px;
-  transition:background-color .15s,border-color .15s;
-}
-button:hover:not(:disabled) {background:var(--soft);border-color:#9aaeb6}
-button:disabled {opacity:.48;cursor:not-allowed}
-button.primary {background:var(--accent);color:white;border-color:var(--accent)}
-button.primary:hover:not(:disabled) {background:#00584e}
-button.bare {background:none;border-color:transparent;font-weight:500;color:var(--sub);padding:4px 7px}
-button.icon {width:32px;min-height:32px;padding:0}
-button.danger:hover:not(:disabled) {color:var(--warn);background:#fff0ed;border-color:#ffcec4}
-button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible,textarea:focus-visible {
-  outline:3px solid #72cdbbaa;outline-offset:2px
-}
-input:not([type=checkbox]),select,textarea {
-  width:100%;border:1px solid #cfdadd;background:#fff;border-radius:7px;padding:8px 10px;line-height:1.4;
-}
-select {padding-right:4px}
-textarea {resize:vertical;overflow-wrap:anywhere;display:block}
-input[readonly] {color:var(--sub);background:#f5f8f9}
-input:invalid:not(:disabled) {border-color:#c98c80}
-input[type=checkbox] {accent-color:var(--accent);width:15px;height:15px;margin:0;flex:none}
-[hidden] {display:none!important}
-svg {width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
-small,.muted {font-size:12px;color:var(--muted)}
-code,.mono {font-family:var(--mono);font-size:13px}
-h1 {font-size:18px;letter-spacing:.5px;line-height:1.25}
-h2 {font-size:16px}
-h3 {font-size:13px}
-.row {display:flex;align-items:center;gap:9px;min-width:0}
-.spread {justify-content:space-between}
-.wrap {flex-wrap:wrap}
-.fill {flex:1;min-width:0}
-.shell {width:min(1540px,100%);margin:auto;padding:0 clamp(16px,2.6vw,44px)}
-header {background:#fff;border-bottom:1px solid var(--line)}
-header .shell {min-height:72px}
-.mark {display:grid;place-items:center;width:40px;height:40px;border-radius:11px;color:#99f1d6;background:#113e3b}
-.mark svg {width:28px;height:28px}
-.brand {gap:13px}
-.board {font:13px var(--mono);border-left:1px solid var(--line);padding:3px 0 3px 19px;margin-left:8px;color:var(--sub)}
-.dot {display:inline-block;width:7px;height:7px;border-radius:50%;background:#00a075}
-.status {font-size:12px;color:var(--accent);gap:7px;margin-right:12px}
-main.shell {display:grid;grid-template-columns:226px minmax(0,1fr) 292px;gap:20px;
-  padding-top:24px;padding-bottom:32px;align-items:start}
-.panel,.motor,.blank {background:#fff;border:1px solid var(--line);border-radius:var(--radius);
-  box-shadow:0 2px 3px rgba(30,55,70,.025)}
-.pad {padding:18px}
-.panel-title {padding:17px 18px 14px}
-.panel-title svg {color:var(--accent)}
-.section {border-top:1px solid #e6ecef;padding:13px 18px}
-.section h3,.subhead {color:var(--sub);font-size:12px;margin-bottom:8px;letter-spacing:.4px}
-.check {display:flex;align-items:center;gap:8px;padding:5px 0;min-height:32px;font-size:13px}
-.check small {margin-left:auto;text-align:right;font-size:11px}
-.check:has(input:disabled) {cursor:default}
-.check:has(input:disabled:not(:checked)) {color:#7b8994}
-.check:has(input:checked) .bus-marker {background:var(--bus)}
-.bus-marker {width:7px;height:7px;border-radius:50%;background:#c2cdd3}
-.can1 {--bus:#087c70;--pale:#e5f5ef}
-.can2 {--bus:#3764be;--pale:#ecf1ff}
-.can3 {--bus:#89541a;--pale:#fff2de}
-.ports {display:grid;grid-template-columns:1fr 1fr;gap:5px 8px;margin-top:8px}
-.ports label {padding:5px 7px;background:var(--soft);border:1px solid #e5ebee;border-radius:6px;min-height:0;font:12px var(--mono)}
-.ports label:has(input:checked) {color:var(--accent);border-color:#beded6;background:#f3fbf8}
-.ports small {display:none}
-.ports input {width:13px;height:13px}
-summary {font-size:13px;color:var(--sub);font-weight:600}
-summary::marker {color:#77909c}
-.hint {font-size:12px;color:var(--sub);margin-top:7px;overflow-wrap:anywhere}
-.titlebar {margin:1px 0 15px}
-.titlebar h2 {font-size:21px;letter-spacing:.5px}
-.titlebar .count {font:600 13px var(--mono);color:var(--sub);background:#e1e8ed;padding:3px 8px;border-radius:7px}
-#buses {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:15px}
-.bus {display:block;min-height:81px;padding:11px 13px;border-radius:11px;text-align:left;border-color:var(--line);
-  background:#fff;font-weight:500}
-.bus b {font:600 14px var(--mono);color:var(--bus)}
-.bus strong {font-size:18px;line-height:1}
-.bus .row small {font-size:11px}
-.bus.active, .bus:hover:not(:disabled) {border-color:var(--bus);background:var(--pale)}
-.bus.off {--bus:#81939e;--pale:#edf1f3;background:#f8fafb}
-.rail {display:flex;align-items:center;gap:6px;margin-top:12px;color:var(--bus)}
-.rail:before,.rail:after {content:"";height:1px;background:currentColor;opacity:.42}
-.rail:before {width:12px}
-.rail:after {flex:1}
-.rail i {width:7px;height:7px;border:1.5px solid;border-radius:2px}
-.rail i.on {background:currentColor}
-.rail span {font:11px var(--mono)}
-#deploy {margin-bottom:22px}
-#vofa {margin-bottom:14px}
-#vofa .panel-title {padding-block:11px}
-#vofa .panel-title h2 {margin-right:auto}
-#vofa .check {font-weight:600}
-#vofaHint {padding:0 18px 13px;margin:0}
-#vofaOptions summary {color:var(--accent)}
-#vofaOptions .row {gap:6px}
-#vofaOptions button {font-size:12px;min-height:30px;padding:4px 9px}
-#vofaPeriod {width:auto;padding:5px 7px;font:12px var(--mono)}
-.signal-group {padding-top:12px}
-.signal-group h3 {color:var(--ink);margin:0}
-.signal-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,148px),1fr));gap:6px;margin-top:6px}
-.signal {border:1px solid var(--line);border-radius:7px;padding:8px;display:flex;align-items:center;gap:6px;font-size:12px}
-.signal b {font:600 11px var(--mono);margin-left:auto;color:var(--accent)}
-.signal:has(input:checked) {background:var(--tint);border-color:#a7d6c8}
-.signal:has(input:focus-visible) {outline:2px solid var(--accent)}
-.signal-group.unavailable {color:var(--warn)}
-#vofaSummary {font:600 12px var(--mono);color:var(--accent)}
-#deploy .panel-title {flex-wrap:wrap}
-#deploy .panel-title h2 {margin-right:auto}
-#deploy .section {padding-block:15px}
-#deploy .fields {margin-top:10px}
-#deploy summary {color:var(--accent)}
-#deploy .check {font-weight:600}
-#deploy .binding {display:grid;grid-template-columns:52px minmax(0,1fr) minmax(90px,26%);gap:10px;align-items:center;margin-top:8px}
-#deploy .binding b {font:600 13px var(--mono)}
-#deploy .binding small {display:block;font:11px var(--mono);white-space:nowrap}
-#deploy .setup-row {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:9px 0}
-#deploy .setup-row select,#deploy .setup-row input {padding-left:7px}
-#deploy .guide {border-radius:8px;padding:10px 12px;background:var(--tint);color:#105d52}
-#deploy .measure {margin:12px 0}
-#deploy .measure .row {margin-top:8px}
-#deploy .measure :is(select,input) {flex:1;min-width:113px}
-#deploy .layout-choice {display:flex;align-items:center;gap:12px;margin-top:12px}
-#layoutSelect {width:auto;flex:1}
-.wheel-plan {display:grid;grid-template-columns:minmax(154px,42%) 1fr;gap:14px;align-items:center;
-  margin:12px 0;border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--soft)}
-.wheel-plan svg {width:100%;height:186px;stroke:none;fill:currentColor;font:600 12px var(--mono)}
-.wheel-plan p {font-size:12px;line-height:1.75;color:var(--sub)}
-.wheel-plan b {display:block;margin-bottom:6px;font-size:13px}
-#deploy .wheel-geometry {margin:8px 0 14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(113px,1fr));gap:7px}
-#deploy .wheel-geometry input {padding:7px}
-#deploy .binding small {letter-spacing:1px}
-@media(max-width:530px) {
- .wheel-plan {grid-template-columns:1fr;gap:4px}
- .wheel-plan svg {height:162px}
-}
-#deploy .check + .hint {margin-top:0}
-#driveError {color:var(--warn)}
-#copyProject {margin-top:6px}
-#motors {display:grid;gap:12px}
-.motor {min-width:0}
-.motor.open {border-color:#b7cdd0;box-shadow:0 3px 10px #13293308}
-.motor-top {display:flex;gap:3px;align-items:center;padding:10px 12px 10px 15px}
-button.expand {text-align:left;justify-content:start;gap:11px;flex:1;padding:4px 0;border:0;background:transparent}
-button.expand:hover:not(:disabled) {background:none;color:var(--accent)}
-.motor-icon {display:grid;place-items:center;height:39px;width:39px;border-radius:9px;flex:none;color:var(--bus);background:var(--pale)}
-.motor-icon svg {width:25px;height:25px}
-.motor-name {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 15px var(--mono)}
-.model {display:block;font-size:12px;color:var(--muted);font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.chip {font:600 12px var(--mono);padding:4px 8px;white-space:nowrap;border-radius:6px;color:var(--bus);background:var(--pale)}
-.quick-ids {font:12px var(--mono);color:var(--sub);margin-right:6px}
-.caret {width:16px;color:var(--muted);margin:0 6px}
-.open .caret {transform:rotate(180deg)}
-.motor-body {border-top:1px solid #e6ecef;padding:15px 17px 16px}
-.fields {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 13px}
-.field {display:block;min-width:0;font-size:13px}
-.field>span {font-size:12px;color:var(--sub);display:block;margin-bottom:5px}
-.field input {font-family:var(--mono)}
-.field input:not([type=checkbox]),.field select {height:37px}
-.advanced {margin-top:13px;padding-top:11px;border-top:1px solid #ebeff1}
-.advanced .fields {margin-top:12px}
-.address {display:flex;align-items:center;flex-wrap:wrap;gap:5px 13px;background:var(--soft);
-  color:var(--sub);border-radius:7px;margin-top:14px;padding:9px 11px;font-size:12px}
-.address b {color:var(--ink);font:600 13px var(--mono)}
-.address svg {width:15px;height:15px}
-.blank {padding:36px 18px;text-align:center;color:var(--sub)}
-.blank svg {width:34px;height:34px;color:var(--accent)}
-.blank p {margin:8px 0 16px}
-.note {font-size:12px;line-height:1.7;color:var(--muted);margin:13px 2px;align-items:flex-start}
-.note svg {width:16px;height:16px;margin-top:2px}
-#project .field {margin-bottom:13px}
-#mode {color:var(--accent);font-size:12px;white-space:nowrap}
-#dest {display:block;color:var(--sub);overflow-wrap:anywhere;font-size:12px}
-#checks {background:#f6fbf9;border:1px solid #cfe8e1;padding:12px;border-radius:9px;margin:16px 0}
-#checks h3 {color:var(--accent)}
-#checks.invalid {background:#fff6f3;border-color:#f1ccc3}
-#checks.invalid h3,#checks.invalid .issues {color:var(--warn)}
-.issues {font-size:12px;overflow-wrap:anywhere;max-height:210px;overflow:auto;line-height:1.75}
-.issues p {margin-top:6px}
-#checks details {margin-top:8px}
-#checks summary {font-size:12px;font-weight:500}
-#generate {width:100%;min-height:42px}
-.downloads {display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:9px}
-.downloads button {padding:6px;font-size:13px}
-#scope {white-space:pre-line}
-.build-row {margin-top:10px;display:grid;grid-template-columns:98px 1fr;gap:8px}
-.build-row select {font:13px var(--mono)}
-#project {position:sticky;top:16px;min-width:0}
-#result {font-size:12px;color:var(--accent);overflow-wrap:anywhere;margin-top:10px;white-space:pre-line}
-#result.error {color:var(--warn)}
-#result:empty {display:none}
-#logButton {width:100%;margin-top:6px}
-dialog {padding:22px;border:1px solid var(--line);border-radius:16px;color:var(--ink);
-  box-shadow:0 24px 70px #0e29372e;width:min(470px,94vw);max-height:90vh}
-dialog::backdrop {background:#10263468;backdrop-filter:blur(2px)}
-dialog h2 {font-size:18px}
-dialog p, dialog .field {margin:15px 0}
-.actions {display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
-#logDialog {width:min(910px,95vw)}
-pre {font:13px/1.55 var(--mono);background:#11262e;color:#d4eee9;padding:16px;border-radius:10px;
-  white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;max-height:60vh}
-#loadError {color:var(--warn);overflow-wrap:anywhere}
-#drivers {display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px}
-#drivers button {display:block;padding:16px;text-align:left}
-#drivers small {display:block;font-weight:400;margin-top:5px}
-#drivers button:hover {border-color:var(--accent);background:var(--tint)}
-#toast {position:fixed;bottom:24px;left:50%;transform:translateX(-50%);color:white;background:#193c3c;
-  font-size:13px;line-height:1.65;border-radius:9px;padding:11px 18px;box-shadow:0 8px 30px #13323426;
-  max-width:90vw;width:max-content;overflow-wrap:anywhere;z-index:5}
-@media(max-width:1220px) {
- .quick-ids {display:none}
- main.shell {grid-template-columns:198px minmax(0,1fr) 262px;gap:14px}
- .section,.pad,.panel-title {padding-left:14px;padding-right:14px}
- .fields {grid-template-columns:repeat(2,minmax(0,1fr))}
- .bus {padding:10px}
- .motor-top {padding-left:11px;padding-right:9px}
- .motor-top .icon {width:28px}
-}
-@media(max-width:1030px) {
- .shell {padding-left:16px;padding-right:16px}
- main.shell {grid-template-columns:minmax(0,1fr) 265px}
- #modules {grid-row:2;grid-column:2}
- #project {position:static;grid-column:2;grid-row:1}
- #work {grid-column:1;grid-row:1/3}
- .board,.status {display:none}
-}
-@media(max-width:760px) {
- header .shell {min-height:65px}
- main.shell {display:flex;flex-direction:column;padding-top:14px}
- main.shell>*,#project {width:100%}
- #modules {display:grid;grid-template-columns:1fr 1fr}
- #modules .panel-title {grid-column:1/-1}
- #modules .section {padding:10px 13px}
- #modules .section:nth-child(odd) {border-left:1px solid var(--line)}
- #modules .section h3 {margin-bottom:4px}
- .brand {gap:8px}
- .brand h1 {font-size:16px}
- .brand small {display:none}
- .mark {width:32px;height:32px}
- .mark svg {width:23px;height:23px}
- header button {font-size:12px;padding:6px 9px;gap:4px}
- .titlebar {margin-top:6px}
- .titlebar h2 {font-size:18px}
- #buses {gap:6px}
- .bus {padding:8px;min-height:63px}
- .bus .row {gap:4px}
- .bus strong,.bus b {font-size:13px}
- .bus .row small {display:none}
- .motor-icon {width:32px;height:32px}
- .motor-icon svg {width:21px;height:21px}
- .motor-top button.expand {gap:7px}
- .caret {display:none}
- .fields {gap:10px}
- .motor-body {padding:12px}
-}
-@media(max-width:450px) {
- .shell {padding-left:11px;padding-right:11px}
- .ports {gap:5px}
- .ports label {font-size:11px;gap:4px;padding:4px}
- .check small {display:none}
- .motor-name {font-size:14px}
- .model {font-size:11px}
- .chip {font-size:11px;padding:4px 5px}
- .mark {display:none}
- .titlebar button {font-size:12px;padding:7px}
-}
-</style>
+<link rel="stylesheet" href="/workspace.css">
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
@@ -301,75 +23,176 @@ pre {font:13px/1.55 var(--mono);background:#11262e;color:#d4eee9;padding:16px;bo
 <symbol id="export" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
 <symbol id="hammer" viewBox="0 0 24 24"><path d="m3 18 10-10 3 3L6 21H3zM9 4l3-2 9 9-3 3z"/></symbol>
 <symbol id="link" viewBox="0 0 24 24"><path d="M4 8h16m-4-4 4 4-4 4m4 4H4m4-4-4 4 4 4"/></symbol>
+<symbol id="chassis" viewBox="0 0 24 24"><path d="m4 6 4-4 2 2-4 4zM14 4l2-2 4 4-2 2zM4 18l2-2 4 4-2 2zM14 20l4-4 2 2-4 4zM7 7l10 10m0-10L7 17"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/></symbol>
+<symbol id="remote" viewBox="0 0 24 24"><path d="M8 6 5 2m11 4 3-4M5.5 7h13c1.5 0 2.1 1 2.4 2.5L22 18c.2 2-2.1 3.3-3.6 1.9L15.6 17H8.4l-2.8 2.9C4.1 21.3 1.8 20 2 18l1.1-8.5C3.4 8 4 7 5.5 7Z"/><path d="M6 12h4m-2-2v4m7-1h.1m2-2h.1"/></symbol>
+<symbol id="helpIcon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M9.2 9a2.8 2.8 0 0 1 5.5.4c0 2.7-2.7 2.3-2.7 4.5m0 3h.01"/></symbol>
+<symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+<symbol id="undo" viewBox="0 0 24 24"><path d="m9 4-6 6 6 6M3 10h11a7 7 0 0 1 7 7v2"/></symbol>
+<symbol id="tick" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+<symbol id="layers" viewBox="0 0 24 24"><path d="m2 7 10-5 10 5-10 5L2 7Zm0 5 10 5 10-5M2 17l10 5 10-5"/></symbol>
+<symbol id="cross" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.6"/><circle cx="12" cy="12" r="2"/><path d="M2 12h4m12 0h4M12 2v4m0 12v4"/></symbol>
+<symbol id="ruler" viewBox="0 0 24 24"><path d="M2 16 16 2l6 6L8 22zM6 12l3 3m0-6 2 2m1-5 3 3"/></symbol>
+<symbol id="zoom" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/></symbol>
+<symbol id="next" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+<symbol id="search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
+<symbol id="code" viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></symbol>
+<symbol id="box" viewBox="0 0 24 24"><path d="m3 7 9-5 9 5v10l-9 5-9-5zm0 0 9 5 9-5M12 12v10M8 5l9 5"/></symbol>
+<symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/></symbol>
+<symbol id="layout" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.3"/><rect x="14" y="3" width="7" height="7" rx="1.3"/><rect x="3" y="14" width="7" height="7" rx="1.3"/><rect x="14" y="14" width="7" height="7" rx="1.3"/></symbol>
+<symbol id="setting" viewBox="0 0 24 24"><path d="m10 2-.6 2.7-2.2 1.2-2.6-.8-2.1 3.6L4.6 11v2L2.5 15.3l2.1 3.6 2.6-.8 2.2 1.2L10 22h4l.6-2.7 2.2-1.2 2.6.8 2.1-3.6-2.1-2.3v-2l2.1-2.3-2.1-3.6-2.6.8-2.2-1.2L14 2Z"/><circle cx="12" cy="12" r="3.4"/></symbol>
+<symbol id="lockopen" viewBox="0 0 24 24"><rect x="4" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0m-5 7v3"/></symbol>
 </svg>
+<aside class="sidebar">
+ <div class="brand row">
+  <svg viewBox="0 0 40 40" aria-hidden="true"><path d="m2 7 10 0 9 16 9-16h9L21 38Z" fill="#4286ff"/><path d="m2 7 10 0 9 16-5 7.8Z" fill="#82c9ff"/><path d="m16 7 5 9 5-9Z" fill="#fff"/></svg>
+  <strong>Visual<span> Framework</span></strong>
+ </div>
+ <nav aria-label="配置分区">
+  <h3>工程配置</h3>
+  <button data-nav="deploy" aria-current="page"><svg><use href="#chassis"/></svg>底盘配置</button>
+  <button data-nav="axes"><svg><use href="#motor"/></svg>电机管理<span id="navMotors"></span></button>
+  <button data-nav="radio"><svg><use href="#remote"/></svg>遥控器<i id="navRadio" hidden></i></button>
+  <button data-nav="modules"><svg><use href="#layers"/></svg>硬件模块</button>
+  <button data-nav="vofa"><svg><use href="#wave"/></svg>VOFA+ 波形<i id="navVofa" hidden></i></button>
+ </nav>
+ <div class="can-nav">
+  <h3>CAN 总线</h3>
+  <div id="busLinks"></div>
+ </div>
+ <div class="fill"></div>
+ <div class="board-info">
+  <div id="boardArt" aria-hidden="true">
+  <svg viewBox="0 0 194 124" preserveAspectRatio="xMinYMid meet">
+   <defs>
+    <linearGradient id="boardSurface" x2=".8" y2="1">
+     <stop stop-color="#1a3d76"/><stop offset="1" stop-color="#142c55"/>
+    </linearGradient>
+    <pattern id="solder" width="5" height="6" patternUnits="userSpaceOnUse">
+     <rect x="1" width="2.5" height="5" rx=".6" fill="#76aeff"/>
+    </pattern>
+    <g id="socket"><rect width="15" height="11" rx="1.5" fill="#274e89" stroke="#6b9bec"/>
+     <path d="M2 2H13V9H2Z" fill="#101f3e"/><path d="M5 3v4m5-4v4" stroke="#9ebfff"/></g>
+    <g id="chipSide"><rect x="-18" y="18" width="36" height="7" fill="url(#solder)"/></g>
+    <g id="screw"><circle r="3.1" fill="#0d1d38" stroke="#72a7ff" stroke-width="1.6"/></g>
+    <path id="outline" d="M-57-40H57L61-36V36L57 40H-57L-61 36V-36Z"/>
+   </defs>
+   <g fill="none" stroke="#325692" opacity=".7">
+    <path d="M0 45 50 70 105 42 159 69 194 52M0 72l97 49 97-49M0 28l97 49 97-49M0 80l37 19-19 10H0M194 84l-32 16 18 9h14"/>
+    <path d="M0 57 97 8 194 57M0 97l97-49 97 49" stroke-dasharray="2 3"/>
+   </g>
+   <g transform="matrix(.86 .44 -.86 .44 97 65)" stroke-linejoin="round">
+    <use href="#outline" x="5" y="5" stroke="#568add" stroke-width="1.4" fill="#11284c"/>
+    <use href="#outline" fill="url(#boardSurface)" stroke="#7aadff" stroke-width="1.5"/>
+    <g stroke="#4887ed" fill="none" stroke-width=".9">
+     <path d="M-36-24V-8H0m-50-14v29l16 16h26m42-50v18H0M32 30V17h18V-8M28-20v32h14V-8"/>
+     <path d="M-43-19v15l15 15h7M-43 32h20l9-9M-8 32h28l17-17V-6M-22-37h44v16"/>
+    </g>
+    <use href="#screw" x="-53" y="-33"/><use href="#screw" x="53" y="-33"/>
+    <use href="#screw" x="-53" y="33"/><use href="#screw" x="53" y="33"/>
+    <use href="#chipSide"/><use href="#chipSide" transform="rotate(90)"/><use href="#chipSide" transform="rotate(180)"/><use href="#chipSide" transform="rotate(270)"/>
+    <rect x="-19" y="-19" width="38" height="38" rx="2" fill="#0e1d3a" stroke="#679df2"/>
+    <rect x="-17" y="-17" width="34" height="34" rx="2" fill="#13294d"/>
+    <path d="M-9-5h5l4 8 5-8h5L0 11Z" fill="#609aff"/>
+    <circle cx="-13" cy="-13" r="1.5" fill="#90baff"/>
+    <g fill="#2c528b" stroke="#9ac1ff">
+     <rect x="-39" y="-2" width="11" height="11"/><rect x="27" y="-21" width="9" height="18" rx="1"/>
+     <rect x="41" y="-22" width="8" height="12"/><rect x="30" y="7" width="8" height="7"/>
+    </g>
+    <rect x="-64" y="-15" width="18" height="25" rx="2" stroke="#93bcff" fill="#35609a"/>
+    <path d="M-61-12h6v19h-6" fill="#12223e"/>
+    <use href="#socket" x="-49" y="-40"/><use href="#socket" x="-31" y="-40"/>
+    <use href="#socket" x="14" y="-40"/><use href="#socket" x="32" y="-40"/>
+    <use href="#socket" x="46" y="-6"/><use href="#socket" x="46" y="9"/>
+    <rect x="-30" y="30" width="60" height="7" fill="url(#solder)"/>
+    <circle cx="-39" cy="21" r="4" fill="#2a59a1" stroke="#a6ccff"/>
+    <circle cx="-32" cy="-16" r="2.2" fill="#57edd3"/>
+   </g>
+  </svg>
+  </div>
+  <strong>DM-MC02</strong>
+  <span>STM32H723VGT6</span>
+ </div>
+ <button id="help"><svg><use href="#helpIcon"/></svg>使用帮助<kbd>?</kbd></button>
+</aside>
 <header>
- <div class="shell row spread">
-  <div class="brand row">
-   <span class="mark"><svg><use href="#board"/></svg></span>
-   <h1>工程配置器</h1>
-   <span class="board">DM-MC02 Pure C &nbsp; / &nbsp; STM32H723VGT6</span>
-  </div>
-  <div class="row">
-   <span class="status row"><i class="dot"></i>本地运行</span>
-   <button id="new"><svg><use href="#plus"/></svg>新建</button>
-   <button id="open"><svg><use href="#folder"/></svg>打开工程</button>
-  </div>
+ <div class="row">
+  <svg><use href="#layout"/></svg><h1>工程配置器</h1>
+  <span class="separator"></span><span class="board">DM-MC02 Pure C</span>
+ </div>
+ <div class="row">
+  <span class="status row"><i class="dot"></i>本地运行</span>
+  <button id="new"><svg><use href="#plus"/></svg>新建工程</button>
+  <button id="open"><svg><use href="#folder"/></svg>打开工程</button>
  </div>
 </header>
 <main class="shell">
- <aside id="modules" class="panel">
-  <div class="panel-title row"><svg><use href="#sliders"/></svg><h2>硬件模块</h2></div>
- </aside>
  <section id="work">
-  <section class="panel" id="vofa">
-   <div class="panel-title row wrap">
-    <svg><use href="#wave"/></svg><h2>USB · VOFA+</h2>
+  <section id="deploy" data-view>
+   <div class="titlebar">
+    <h2>底盘配置</h2>
+    <button class="bare" id="undoLayout" hidden><svg><use href="#undo"/></svg>撤销切换</button>
+    <button class="bare" id="quickAdd"><svg><use href="#setting"/></svg>轮组设置</button>
+    <label class="switch"><input type="checkbox" id="enableChassis">启用底盘</label>
+   </div>
+   <div class="layout-bar" id="layoutBar" role="group" aria-label="选择底盘布局"></div>
+   <select id="layoutSelect" hidden aria-label="轮组布局"></select>
+   <div id="driveSetup"></div>
+  </section>
+  <section id="radio" data-view hidden>
+   <div class="titlebar"><h2>遥控器</h2>
+    <label class="switch"><input type="checkbox" id="enableRemote">启用 FS-i6X</label>
+   </div>
+   <div id="remoteSetup"></div>
+  </section>
+  <section id="modules" data-view hidden>
+   <div class="titlebar"><h2>硬件模块</h2>
+    <label class="find"><svg><use href="#search"/></svg><input type="search" id="moduleSearch" placeholder="搜索模块或引脚" aria-label="搜索模块或引脚"></label>
+   </div>
+   <div id="moduleGrid"></div><p id="noModules" class="blank" hidden>没有匹配的模块，请尝试其他名称或引脚。</p>
+  </section>
+  <section id="vofa" data-view hidden>
+   <div class="titlebar">
+    <h2>VOFA+ 波形</h2>
     <span id="vofaSummary" aria-live="polite"></span>
-    <label class="check"><input type="checkbox" id="enableVofa">输出波形</label>
+    <label class="switch"><input type="checkbox" id="enableVofa">输出波形</label>
    </div>
-   <p class="hint" id="vofaHint"></p>
-   <details class="section" id="vofaOptions" hidden>
-    <summary>选择信号与发送周期</summary>
-    <div class="row wrap" style="margin-top:12px">
-     <select id="vofaPeriod" aria-label="VOFA 发送周期"></select>
-     <span class="fill"></span>
-     <button data-signals="all">全选可用</button>
-     <button data-signals="clear">清空</button>
+   <div class="panel">
+    <div class="panel-title"><svg><use href="#wave"/></svg><h3>USB CDC</h3><span class="tag">JustFloat</span></div>
+    <p class="hint" id="vofaHint"></p>
+    <div id="vofaEntry" class="row" hidden>
+      <button data-goto="deploy"><svg><use href="#chassis"/></svg>配置底盘</button>
+      <button data-goto="radio"><svg><use href="#remote"/></svg>配置遥控器</button>
     </div>
-    <div id="vofaGroups"></div>
-    <p class="hint">选择 JustFloat，通道从 CH0 连续编号。更改后需重新生成、编译并烧录。输出期间暂停 USB 的 ? 文本查询。</p>
-   </details>
-  </section>
-  <section class="panel" id="deploy">
-   <div class="panel-title row">
-    <svg><use href="#sliders"/></svg><h2>底盘与遥控器</h2>
-    <button id="quickAdd"><svg><use href="#plus"/></svg>添加底盘预设</button>
+    <details class="section" id="vofaOptions" hidden>
+     <summary>信号与采样周期</summary>
+     <div class="row wrap signal-tools">
+      <label for="vofaPeriod">发送周期</label><select id="vofaPeriod"></select>
+      <span class="fill"></span>
+      <button data-signals="all">全选可用</button>
+      <button data-signals="clear">清空</button>
+     </div>
+     <div id="vofaGroups"></div>
+     <p class="hint">通道从 CH0 连续编号。更改后需重新生成、编译并烧录。输出期间暂停 USB 的 ? 文本查询。</p>
+    </details>
    </div>
-   <div class="section">
-    <div class="row wrap spread">
-     <label class="check"><input type="checkbox" id="enableChassis">启用底盘</label>
-     <label class="check"><input type="checkbox" id="enableRemote">FS-i6X 遥控器</label>
-    </div>
-    <label class="layout-choice"><b>轮组布局</b><select id="layoutSelect"></select></label>
-    <p class="hint" id="deployHint">选择布局后启用底盘，或添加轮组。</p>
-    <button id="customizeChassis" hidden>切换自定义底盘</button>
-   </div>
-   <div class="section" id="driveSetup" hidden></div>
-   <div class="section" id="remoteSetup" hidden></div>
   </section>
-  <div class="titlebar row spread">
-   <div class="row"><h2>电机配置</h2><span class="count" id="count">0</span></div>
-   <div class="row"><button class="bare" id="all" hidden>显示全部</button>
-    <button class="primary" id="add"><svg><use href="#plus"/></svg>添加电机</button></div>
-  </div>
-  <div id="buses" aria-label="按 CAN 总线筛选"></div>
-  <div id="motors"></div>
-  <div class="note row"><svg><use href="#info"/></svg>
-   <span>点击总线卡片筛选电机。ID 由驱动协议推导，添加实例不会自动解锁或发送运动指令。</span></div>
+  <section id="axes" data-view hidden>
+   <div class="titlebar">
+    <h2>电机管理<span class="count" id="count">0</span></h2>
+    <label class="find"><svg><use href="#search"/></svg><input type="search" id="axisSearch" placeholder="搜索电机名称、型号或 ID" aria-label="搜索电机"></label>
+    <button class="bare" id="all" hidden>显示全部</button>
+    <button class="primary" id="add"><svg><use href="#plus"/></svg>添加电机</button>
+   </div>
+   <div id="buses" aria-label="按 CAN 总线筛选"></div>
+   <div id="motors"></div><p id="noAxes" class="blank" hidden>未找到电机，请调整搜索或总线筛选。</p>
+   <div class="note row"><svg><use href="#info"/></svg>
+    <span>点击总线筛选电机。ID 由驱动协议推导，添加实例不会自动解锁或发送运动指令。</span></div>
+  </section>
  </section>
- <aside id="project" class="panel">
+ <aside id="project">
+  <div class="panel output">
   <div class="panel-title row spread">
-   <div class="row"><svg><use href="#folder"/></svg><h2>工程设置</h2></div><span id="mode">新建工程</span>
+   <svg><use href="#folder"/></svg><h3>工程设置</h3><span id="mode">新建工程</span>
   </div>
   <div class="section">
    <label class="field"><span>工程名称</span>
@@ -378,11 +201,10 @@ pre {font:13px/1.55 var(--mono);background:#11262e;color:#d4eee9;padding:16px;bo
     <textarea class="mono" id="directory" rows="2" spellcheck="false" placeholder="D:\STM32_Project\Exports"></textarea></label>
    <span id="dest"></span>
    <button class="bare" id="copyProject" hidden>另存为新工程</button>
-   <div id="checks" aria-live="polite"><h3>正在加载配置…</h3></div>
    <button id="generate" class="primary" disabled><svg><use href="#export"/></svg><span>生成工程</span></button>
    <div id="downloads" class="downloads" hidden>
-    <button id="patch" disabled>下载增量包</button>
-    <button id="saveJson" disabled>下载配置</button>
+    <button id="patch" disabled><svg><use href="#box"/></svg>增量包</button>
+    <button id="saveJson" disabled><svg><use href="#code"/></svg>导出配置</button>
     <input type="file" id="importJson" accept="application/json,.json" hidden>
    </div>
    <div class="build-row">
@@ -392,12 +214,32 @@ pre {font:13px/1.55 var(--mono);background:#11262e;color:#d4eee9;padding:16px;bo
    <div id="result" role="status"></div>
    <button id="logButton" class="bare" hidden>查看编译日志</button>
   </div>
-  <div class="section">
-   <h3>生成范围</h3>
+  <details class="section scope">
+   <summary>生成范围</summary>
    <p class="hint" id="scope">首次导出完整固件工程。后续生成只更新配置和生成文件，保留 4_Task 下的手写代码。</p>
+  </details>
   </div>
+  <div id="checks" class="panel" aria-live="polite"><h3>正在加载配置…</h3></div>
  </aside>
 </main>
+<dialog id="sketchDialog">
+ <div class="row spread"><h2>底盘俯视图</h2><button class="bare icon" data-close aria-label="关闭"><svg><use href="#close"/></svg></button></div>
+ <div id="bigSketch" class="drawing"></div><p class="hint" id="sketchNote"></p>
+</dialog>
+<dialog id="helpDialog">
+ <div class="row spread"><h2>使用帮助</h2><button class="bare icon" data-close aria-label="关闭"><svg><use href="#close"/></svg></button></div>
+ <p>选择布局后启用底盘。没有电机时按布局创建 CAN1 的 M3508。要改用其他总线或编号组，请先点“轮组设置”。</p>
+ <p>按俯视图依次核对轮号、滚动正向和绑定轴。开启右 Y 定角需接入 UART7 的 HWT101CT。上电前架空车轮、关闭 SWA，摇杆回中并准备独立急停。</p>
+ <p>旧工程首次升级请完整导出到新目录，再迁移手写任务。增量更新只替换四个托管文件。</p>
+ <h3>键盘快捷键</h3>
+ <div class="help-keys">
+  <span>依次切换左侧配置分区</span><span><kbd>Alt</kbd> + <kbd>1</kbd> ～ <kbd>5</kbd></span>
+  <span>定位当前分区的搜索框</span><kbd>/</kbd>
+  <span>下一项或上一项</span><span><kbd>Tab</kbd> 或 <kbd>Shift</kbd> + <kbd>Tab</kbd></span>
+  <span>打开帮助或关闭弹窗</span><span><kbd>?</kbd> 或 <kbd>Esc</kbd></span>
+ </div>
+</dialog>
+
 <dialog id="loadDialog">
  <form id="loadForm">
   <h2>打开已有工程</h2>
@@ -427,13 +269,20 @@ pre {font:13px/1.55 var(--mono);background:#11262e;color:#d4eee9;padding:16px;bo
  <div class="actions"><button data-close>取消</button><button class="primary" id="createWheels">添加并绑定</button></div>
 </dialog>
 <dialog id="newDialog">
- <h2>新建工程</h2>
- <p>选择初始配置。当前未生成的修改将被替换，磁盘上的工程会保留。</p>
- <label class="field"><span>底盘预设</span><select id="newLayout"></select></label>
- <button id="newChassis">新建底盘工程</button>
- <div class="actions wrap"><button data-close>取消</button><button id="empty">最小工程</button>
-  <button id="example">三轴示例</button>
-  <button id="newPure" class="primary">Pure 纯净版</button></div>
+ <div class="row spread"><h2>新建工程</h2>
+  <button class="bare icon" data-close aria-label="取消"><svg><use href="#close"/></svg></button>
+ </div>
+ <p class="hint">新建后会替换当前页面的配置，磁盘上的工程会保留。</p>
+ <h3>底盘预设</h3>
+ <select id="newLayout" hidden aria-label="底盘预设"></select>
+ <div id="newLayouts" class="layout-bar" role="group" aria-label="底盘预设"></div>
+ <button id="newChassis" class="primary"><svg><use href="#plus"/></svg>新建底盘工程</button>
+ <h3>其他模板</h3>
+ <div class="templates">
+  <button id="newPure"><svg><use href="#board"/></svg>Pure 纯净版</button>
+  <button id="example"><svg><use href="#motor"/></svg>三轴示例</button>
+  <button id="empty"><svg><use href="#code"/></svg>最小工程</button>
+ </div>
 </dialog>
 <dialog id="logDialog">
  <div class="row spread"><h2 id="logTitle">编译日志</h2><button data-close>关闭</button></div>
@@ -442,7 +291,9 @@ pre {font:13px/1.55 var(--mono);background:#11262e;color:#d4eee9;padding:16px;bo
 <div id="toast" hidden role="status"></div>
 <script src="/geometry.js"></script>
 <!-- PAGES_ASSETS -->
+<script src="/drawing.js"></script>
 <script src="/deployment.js"></script>
+<script src="/workspace.js"></script>
 <script>
 "use strict";
 const web = window.dm02Pages;
@@ -492,6 +343,7 @@ function freeze(on) {
   busy = on;
   document.querySelector("main").inert = on;
   document.querySelector("header").inert = on;
+  document.querySelector(".sidebar").inert = on;
   buttons();
 }
 
@@ -504,7 +356,7 @@ function renderModules() {
       ${bus ? '<i class="bus-marker"></i>':''}${esc(m.label)}
       <small data-extra="${esc(extra)}">${esc(extra)}</small></label>`;
   };
-  const modules=$("modules");
+  const modules=$("moduleGrid");
   modules.insertAdjacentHTML("beforeend",`
     <div class="section"><h3>框架 · C11</h3>${row("pure")}
     <p class="hint">包含 Pure 算法和设备驱动。默认只启动定时任务、时间戳和看门狗。可按需启用下方设备。</p></div>
@@ -549,9 +401,7 @@ function syncModules() {
   }
 }
 function renderBuses() {
-  $("all").hidden=!filter;
-  const shown=cfg.motors.filter(m=>!filter||m.bus===filter).length;
-  $("count").textContent=filter ? shown+" / "+cfg.motors.length : shown;
+  showBusLinks();
   $("buses").innerHTML = manifest.buses.map(bus=>{
     const key=busKey(bus), n=cfg.motors.filter(m=>m.bus===bus).length;
     const enabled=cfg.modules.includes(key);
@@ -638,7 +488,7 @@ function renderMotors() {
       }
     }
   }
-  addresses();
+  addresses();searchMotors();
 }
 function addresses() {
   for (const hint of document.querySelectorAll("[data-quick]")) {
@@ -684,6 +534,7 @@ function insert(driver,bus,original) {
   }
   let n=1;
   do {m.name=driver+"_"+n++} while(cfg.motors.some(x=>x.name.toLowerCase()===m.name));
+  $("axisSearch").value="";
   cfg.motors.push(fillDefaults(m));
   choose(busKey(bus),true);
   active=cfg.motors.length-1;
@@ -767,25 +618,26 @@ $("buses").onclick=e=>{
   const bus=e.target.closest("[data-bus]")?.dataset.bus;
   if(bus) showBus(filter===bus?"":bus);
 };
-$("all").onclick=()=>showBus("");
+$("all").onclick=()=>{$("axisSearch").value="";showBus("")};
 
 function checks() {
   const node=$("checks"), ok=!!report?.ok;
   const auto=(report?.added||[]).map(k=>manifest.modules[k].label);
   const details=node.querySelector("details")?.open?"open":"";
+  node.removeAttribute("aria-busy");
   node.classList.toggle("invalid",!ok);
   node.innerHTML=`<h3 class="row">${icon(ok?"ok":"info")}${ok?"配置校验通过":"请修正配置"}</h3>
-    <div class="issues">${report.errors.map(s=>`<p>${esc(s)}</p>`).join("")}</div>
-    ${ok?`<div class="hint">${report.enabled.length} 个模块 · ${cfg.motors.length} 台电机 · ${report.groups.length} 组共享帧</div>`:""}
+    ${ok?`<div class="totals"><span><b>${report.enabled.length}</b>模块</span>
+      <span><b>${cfg.motors.length}</b>电机</span><span><b>${report.groups.length}</b>共享帧</span></div>`:
+      `<div class="issues">${report.errors.map((s,i)=>`<button data-issue="${i}">${esc(s)}${icon("next")}</button>`).join("")}</div>`}
     ${auto.length?`<details ${details}><summary>自动引入 ${auto.length} 个依赖</summary><p class="hint">${esc(auto.join("、"))}</p></details>`:""}`;
-  addresses(); syncModules(); buttons();
+  addresses();syncModules();buttons();
 }
 function verify(delay=140) {
   clearTimeout(timer);
   const ticket=++sequence;
   pending=true;report=null;
-  $("checks").classList.remove("invalid");
-  $("checks").innerHTML="<h3>正在校验…</h3>";
+  $("checks").setAttribute("aria-busy","true");
   addresses();buttons();
   timer=setTimeout(async()=>{
     let response;
@@ -796,6 +648,7 @@ function verify(delay=140) {
   },delay);
 }
 function change(delay) {
+  clearLayoutUndo();
   dirty=true;message("");$("logButton").hidden=true;
   showPath();verify(delay);
 }
@@ -808,7 +661,8 @@ function showPath() {
   const separator=path.startsWith("/")?"/":"\\";
   $("dest").textContent=revision?"已加载 project_config.json":path?"将创建 "+path+separator+cfg.project_name:"请输入绝对路径";
 }
-function setProject(config,folder,rev="",legacy=false) {
+function setProject(config,folder,rev="",legacy=false,stay=false) {
+  clearLayoutUndo();
   legacyBase=legacy;
   cfg=clone(config);revision=rev;dirty=!rev;
   removed=null;$("toast").hidden=true;
@@ -825,11 +679,25 @@ function setProject(config,folder,rev="",legacy=false) {
   else if (legacyBase) $("scope").textContent="旧配置已换算为输出轴 rad/s。请核对减速比，"+(web?
     "下载完整工程，后续导入新工程的配置即可生成增量包。":"选择“另存为新工程”，迁移手写任务时核对转速。");
   message("");$("logButton").hidden=true;
-  showPath();showBus("");verify(0);
+  if (!stay) {
+    document.querySelector(".scope").open=!!legacyBase;
+    $("layoutSelect").selectedIndex=0;
+    $("axisSearch").value=$("moduleSearch").value="";
+    $("vofaOptions").open=!!cfg.usb_vofa;
+    $("project").scrollTop=0;
+    searchModules();
+    showView(cfg.chassis?"deploy":cfg.motors.length?"axes":cfg.remote?"radio":"deploy");
+    filter="";active=cfg.motors.length?0:-1;
+  }
+  showPath();renderMotors();verify(0);
 }
 $("projectName").oninput=e=>{cfg.project_name=e.target.value;change()};
 $("directory").oninput=()=>{showPath();message("");buttons()};
-$("new").onclick=()=>$("newDialog").showModal();
+$("new").onclick=()=>{
+  $("newLayout").value=$("layoutSelect").value;
+  drawLayoutBar($("newLayouts"),$("newLayout"));
+  $("newDialog").showModal();
+};
 function start(preset) {
   $("newDialog").close();
   const template=preset==="example"?manifest.example_config:preset==="default"?manifest.default_config:null;
@@ -865,7 +733,7 @@ $("generate").onclick=async()=>{
   message(update?"正在更新托管文件…":"正在复制工程并生成配置…");
   try {
     const data=await api("generate",{config:cfg,directory:$("directory").value,update,revision:revision||null});
-    setProject(data.config,data.directory,data.revision);
+    setProject(data.config,data.directory,data.revision,false,true);
     message(update?"已更新 4 个托管文件，任务层保持原样。":"已生成工程，可直接编译。");
     $("loadPath").value=data.directory;
   } catch(err) {message(err.message,true)}
@@ -895,6 +763,7 @@ async function init() {
   $("example").disabled=!manifest.example_config;
   if(!manifest.example_config) $("example").textContent="示例配置缺失或无效";
   renderModules();
+  wireWorkspace();
   wireDeployment();
   wireVofa();
   $("newBus").innerHTML=manifest.buses.map(b=>`<option value="${b}">${busKey(b).toUpperCase()}</option>`).join("");

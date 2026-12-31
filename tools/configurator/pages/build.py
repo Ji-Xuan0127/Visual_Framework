@@ -48,7 +48,9 @@ def build(offline=False):
     html = (gen.HERE / "static/index.html").read_text(encoding="utf-8")
     assert html.count("<!-- PAGES_ASSETS -->") == 1
     html = html.replace("<!-- PAGES_ASSETS -->", "\n".join(scripts))
-    for script in ("geometry.js", "deployment.js"):
+    style = (gen.HERE / "static/workspace.css").read_text(encoding="utf-8")
+    html = html.replace('<link rel="stylesheet" href="/workspace.css">', "<style>\n" + style + "\n</style>")
+    for script in ("geometry.js", "drawing.js", "deployment.js", "workspace.js"):
         ui = (gen.HERE / "static" / script).read_text(encoding="utf-8")
         html = html.replace(f'<script src="/{script}"></script>', "<script>\n" + ui + "\n</script>")
     (OUTPUT / "index.html").write_text(html, encoding="utf-8", newline="\n")
