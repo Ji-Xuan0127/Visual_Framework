@@ -1,5 +1,5 @@
 /* RC_Chassis_11.2 / 3_Module/Chassis/chassis.cpp (Ricardo) 与
- * 4_Task/tsk_chassis_action.cpp 的 C 移植。1~4 对应原 Motor[0]~Motor[3]。 */
+ * 4_Task/tsk_chassis_action.cpp 的 C 移植。按轮位投影矩阵统一处理各布局。 */
 #include "chassis.h"
 
 #include <math.h>
@@ -21,14 +21,13 @@ bool chassis_solve(const chassis_config_t *cfg, chassis_speed_t speed,
 bool chassis_solve_motion(const chassis_config_t *cfg, chassis_speed_t *speed,
                           float wheel_rad_s[CHASSIS_WHEELS])
 {
-    if (!wheel_rad_s || !speed) {
-        return false;
-    }
+    if (!wheel_rad_s) return false;
     memset(wheel_rad_s, 0, CHASSIS_WHEELS * sizeof(float));
+    if (!speed) return false;
     float x = speed->vx_m_s, y = speed->vy_m_s;
     float norm = sqrtf(x * x + y * y);
     if (!cfg || !isfinite(norm) || !isfinite(speed->w_rad_s) ||
-        !isfinite(cfg->wheel_distance_mm) || cfg->wheel_distance_mm <= 0 ||
+        (!cfg->individual_arms && (!isfinite(cfg->wheel_distance_mm) || cfg->wheel_distance_mm <= 0)) ||
         !isfinite(cfg->wheel_radius_mm) || cfg->wheel_radius_mm <= 0 ||
         !isfinite(cfg->v_max_m_s) || cfg->v_max_m_s <= 0 ||
         !isfinite(cfg->w_max_rad_s) || cfg->w_max_rad_s <= 0 ||
@@ -40,24 +39,23 @@ bool chassis_solve_motion(const chassis_config_t *cfg, chassis_speed_t *speed,
         y *= cfg->v_max_m_s / norm;
     }
 
-    const float c = 0.70710678f;
     float w = limit(speed->w_rad_s, cfg->w_max_rad_s);
-#if APP_CHASSIS_DEFAULT
-    /* 原车按米写入常量。353.88f 再除以 1000 会多一次单精度舍入。 */
-    float spin = w * (cfg->wheel_distance_mm == 353.88f ? 0.35388f : cfg->wheel_distance_mm / 1000.0f);
-    float radius = cfg->wheel_radius_mm / 1000.0f;
-#else
-    float spin = w * (cfg->wheel_distance_mm * 0.001f);
-    float radius = cfg->wheel_radius_mm * 0.001f;
-#endif
-    float wheel[CHASSIS_WHEELS] = {
-        ( c * x + c * y + spin) / radius,
-        (-c * x + c * y + spin) / radius,
-        (-c * x - c * y + spin) / radius,
-        ( c * x - c * y + spin) / radius
-    };
+    float wheel[CHASSIS_WHEELS];
     float peak = 0.0f;
     for (unsigned i = 0; i < CHASSIS_WHEELS; ++i) {
+        const chassis_wheel_t *row = &cfg->wheels[i];
+        float arm = cfg->individual_arms ? row->arm_mm : cfg->wheel_distance_mm;
+        float radius = row->radius_mm == 0.0f ? cfg->wheel_radius_mm : row->radius_mm;
+        if (!isfinite(radius) || radius <= 0 || (row->kx == 0 && row->ky == 0)) return false;
+#if APP_CHASSIS_DEFAULT
+        /* 保持原车 353.88 mm 的单精度舍入顺序。 */
+        arm = arm == 353.88f ? 0.35388f : arm / 1000.0f;
+        radius /= 1000.0f;
+#else
+        arm *= 0.001f;
+        radius *= 0.001f;
+#endif
+        wheel[i] = (row->kx * x + row->ky * y + arm * w) / radius;
         if (!isfinite(wheel[i])) {
             return false;
         }

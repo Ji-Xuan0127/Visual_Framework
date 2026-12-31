@@ -139,6 +139,20 @@ summary::marker {color:#77909c}
 #deploy .measure {margin:12px 0}
 #deploy .measure .row {margin-top:8px}
 #deploy .measure :is(select,input) {flex:1;min-width:113px}
+#deploy .layout-choice {display:flex;align-items:center;gap:12px;margin-top:12px}
+#layoutSelect {width:auto;flex:1}
+.wheel-plan {display:grid;grid-template-columns:minmax(154px,42%) 1fr;gap:14px;align-items:center;
+  margin:12px 0;border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--soft)}
+.wheel-plan svg {width:100%;height:186px;stroke:none;fill:currentColor;font:600 12px var(--mono)}
+.wheel-plan p {font-size:12px;line-height:1.75;color:var(--sub)}
+.wheel-plan b {display:block;margin-bottom:6px;font-size:13px}
+#deploy .wheel-geometry {margin:8px 0 14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(113px,1fr));gap:7px}
+#deploy .wheel-geometry input {padding:7px}
+#deploy .binding small {letter-spacing:1px}
+@media(max-width:530px) {
+ .wheel-plan {grid-template-columns:1fr;gap:4px}
+ .wheel-plan svg {height:162px}
+}
 #deploy .check + .hint {margin-top:0}
 #driveError {color:var(--warn)}
 #copyProject {margin-top:6px}
@@ -329,14 +343,15 @@ pre {font:13px/1.55 var(--mono);background:#11262e;color:#d4eee9;padding:16px;bo
   <section class="panel" id="deploy">
    <div class="panel-title row">
     <svg><use href="#sliders"/></svg><h2>底盘与遥控器</h2>
-    <button id="quickAdd"><svg><use href="#plus"/></svg>添加四轮预设</button>
+    <button id="quickAdd"><svg><use href="#plus"/></svg>添加底盘预设</button>
    </div>
    <div class="section">
     <div class="row wrap spread">
-     <label class="check"><input type="checkbox" id="enableChassis">四轮全向底盘</label>
+     <label class="check"><input type="checkbox" id="enableChassis">启用底盘</label>
      <label class="check"><input type="checkbox" id="enableRemote">FS-i6X 遥控器</label>
     </div>
-    <p class="hint" id="deployHint">添加四台 M3508 并自动绑定轮位，或勾选底盘使用已有速度轴。</p>
+    <label class="layout-choice"><b>轮组布局</b><select id="layoutSelect"></select></label>
+    <p class="hint" id="deployHint">选择布局后启用底盘，或添加轮组。</p>
     <button id="customizeChassis" hidden>切换自定义底盘</button>
    </div>
    <div class="section" id="driveSetup" hidden></div>
@@ -400,10 +415,11 @@ pre {font:13px/1.55 var(--mono);background:#11262e;color:#d4eee9;padding:16px;bo
  <div id="drivers"></div><div class="actions"><button data-close>取消</button></div>
 </dialog>
 <dialog id="driveDialog">
- <h2>添加四轮全向底盘</h2>
- <p class="hint">保留已有电机，新增四台 M3508 / C620 速度轴与 FS-i6X 映射。请在架空车轮后检查轮序、方向和限幅。</p>
+ <h2>添加底盘预设</h2>
+ <p class="hint">保留已有电机，按布局新增 M3508 / C620 速度轴与 FS-i6X 映射。请在架空车轮后检查轮序、方向和限幅。</p>
+ <label class="field"><span>轮组布局</span><select id="driveLayout"></select></label>
  <label class="field"><span>轮组总线</span><select id="driveBus"></select></label>
- <label class="field"><span>电调编号（依次绑定轮 1～4）</span>
+ <label class="field"><span>电调编号（按轮序绑定）</span>
   <select id="driveGroup"><option value="1">1–4 · TX 0x200</option><option value="5">5–8 · TX 0x1FF</option></select></label>
  <label class="check"><input type="checkbox" id="driveHeading">右 Y 定角 · HWT101CT 航向双环 · UART7</label>
  <p class="hint">定角需接入航向传感器。取消勾选后仅左杆控制平移。右 X 和 SWB 无功能。</p>
@@ -413,8 +429,10 @@ pre {font:13px/1.55 var(--mono);background:#11262e;color:#d4eee9;padding:16px;bo
 <dialog id="newDialog">
  <h2>新建工程</h2>
  <p>选择初始配置。当前未生成的修改将被替换，磁盘上的工程会保留。</p>
+ <label class="field"><span>底盘预设</span><select id="newLayout"></select></label>
+ <button id="newChassis">新建底盘工程</button>
  <div class="actions wrap"><button data-close>取消</button><button id="empty">最小工程</button>
-  <button id="example">三轴示例</button><button id="newChassis">四轮底盘</button>
+  <button id="example">三轴示例</button>
   <button id="newPure" class="primary">Pure 纯净版</button></div>
 </dialog>
 <dialog id="logDialog">
@@ -422,6 +440,7 @@ pre {font:13px/1.55 var(--mono);background:#11262e;color:#d4eee9;padding:16px;bo
  <pre id="log"></pre>
 </dialog>
 <div id="toast" hidden role="status"></div>
+<script src="/geometry.js"></script>
 <!-- PAGES_ASSETS -->
 <script src="/deployment.js"></script>
 <script>

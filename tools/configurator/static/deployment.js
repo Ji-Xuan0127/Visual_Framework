@@ -6,7 +6,8 @@ function setupDefaults(key) {
 }
 
 function setupField(key,k) {
-  const f=manifest.deployment[key][k], value=cfg[key][k];
+  const f=manifest.deployment[key][k] ?? manifest.deployment.layouts[cfg.chassis.layout||"omni4"].fields[k];
+  const value=k in cfg[key]?cfg[key][k]:f.default;
   const attr=`data-section="${key}" data-param="${k}"`;
   if (f.type==="boolean") return `<label class="check">
     <input type="checkbox" ${attr} ${value?"checked":""}>${esc(f.label)}</label>`;
@@ -24,29 +25,140 @@ function setupField(key,k) {
   return `<label class="field"><span>${esc(f.label)}</span>${control}</label>`;
 }
 
+function layoutKey(c) {
+  if (!c || c.profile==="default") return "default";
+  if (c.layout==="custom") return "custom"+c.wheels.length;
+  return c.layout || "omni4";
+}
+
+function layoutOptions(includeDefault=true) {
+  const spec=manifest.deployment.layouts;
+  const keys=["omni4","mecanum4","omni3"];
+  const presets=keys.map(k=>[k,spec[k].label]);
+  if (includeDefault) presets.unshift(["default","原车四轮全向 · π/4"]);
+  for (const n of [4,3]) presets.push(["custom"+n,spec.custom.label+" · "+n+" 轮"]);
+  return presets.map(([k,label])=>`<option value="${k}">${esc(label)}</option>`).join("");
+}
+
+function wheelCount(key) {
+  return key==="default"?4:key.startsWith("custom")?Number(key.slice(-1)):manifest.deployment.layouts[key].count;
+}
+
+// 切换布局时保留已有轴、方向、遥控、限幅和 PID。只有新建原车允许锁定原车模式。
+function layoutConfig(previous, key, bindings) {
+  const c=setupDefaults("chassis");
+  if (previous) for (const k of Object.keys(c)) c[k]=previous[k];
+  c.wheels=bindings.map(({axis,direction})=>({axis,direction}));
+  if (key==="default") return c;
+  c.profile="custom";
+  c.layout=key.startsWith("custom")?"custom":key;
+  // 切到不使用公共力臂的布局后，不能被旧的空输入挡住生成。
+  const distance=manifest.deployment.chassis.wheel_distance_mm;
+  if (["custom","mecanum4"].includes(c.layout) &&
+      !(c.wheel_distance_mm>=distance.min && c.wheel_distance_mm<=distance.max))
+    c.wheel_distance_mm=distance.default;
+  for (const [name,field] of Object.entries(manifest.deployment.layouts[c.layout].fields))
+    c[name]=previous?.layout===c.layout ? previous[name] : field.default;
+  if (c.layout==="custom") {
+    const source=previous?.wheels.length===bindings.length ? previous :
+      {...c,layout:bindings.length===3?"omni3":"omni4"};
+    const poses=ChassisGeometry.placements(source);
+    c.wheels.forEach((wheel,i)=>{
+      const saved=previous?.layout==="custom" && previous.wheels[i];
+      for (const k of Object.keys(manifest.deployment.wheel_geometry)) {
+        let v=(saved||poses[i])[k];
+        if (v===undefined) continue;
+        if (!saved && k.endsWith("_mm")) v=Number(v.toFixed(6));
+        if (!saved && k==="angle_rad" && v>2*Math.PI) v-=2*Math.PI;
+        wheel[k]=v;
+      }
+    });
+  }
+  return c;
+}
+
+function bindLayout(project,key,bindings) {
+  project.chassis=layoutConfig(project.chassis,key,bindings);
+  // 同样处理先关闭四轮底盘、再启用三轮的情况，避免隐藏的旧通道阻止生成。
+  if (bindings.length===3 && project.usb_vofa)
+    project.usb_vofa.channels=project.usb_vofa.channels.filter(k=>k!=="wheel_4");
+}
+
+function geometryInputs(wheel,i) {
+  return '<div class="wheel-geometry">'+Object.entries(manifest.deployment.wheel_geometry).map(([key,f])=>
+    `<label class="field"><span>${esc(f.label)}</span>
+      <input type="number" step="any" min="${f.min}" max="${f.max}" data-wheel="${i}" data-prop="${key}"
+        ${key==="radius_mm"?'placeholder="公共半径"':"required"} value="${esc(wheel[key]??"")}"></label>`
+  ).join("")+"</div>";
+}
+
+function wheelPlan(c) {
+  const poses=ChassisGeometry.placements(c);
+  const scale=68/Math.max(1,...poses.flatMap(p=>[Math.abs(p.x_mm),Math.abs(p.y_mm)]));
+  const wheels=poses.map((p,i)=>{
+    const x=p.x_mm*scale,y=-p.y_mm*scale;
+    const a=-p.angle_rad*180/Math.PI;
+    const roller=(p.roller_rad||0)*180/Math.PI;
+    return `<g transform="translate(${x} ${y})">
+      <g transform="rotate(${a})">
+        <rect x="-16" y="-8" width="32" height="16" rx="5" fill="#14475a"/>
+        ${[-8,0,8].map(k=>`<path transform="translate(${k} 0) rotate(${-roller})" d="M0 -5V5" stroke="#91ccc4" stroke-width="2"/>`).join("")}
+        <path d="M16 0H28 M23 -4L28 0L23 4" stroke="#007566" fill="none" stroke-width="2"/>
+      </g>
+      <text x="${x<0?-19:19}" y="${y<0?-12:20}" text-anchor="middle">${i+1}</text>
+    </g>`;
+  }).join("");
+  $("wheelSketch").innerHTML=`<svg role="img" aria-label="轮位俯视图" viewBox="-108 -108 216 216">
+    <g stroke="#90a6af" stroke-width="1.2" fill="none"><path d="M-36 0H36l-5 -4m5 4l-5 4M0 36V-36l-4 5m4 -5l4 5"/>
+    <circle r="4" fill="white"/></g>
+    <text x="38" y="4">X</text><text x="-4" y="-40">Y</text>${wheels}</svg>`;
+}
+
 function wheelSummary() {
   const c=cfg.chassis;
   if (!c) return;
   const limits=c.wheels.map(w=>cfg.motors.find(m=>m.name===w.axis)?.limit);
   const box=$("wheelSummary");
-  if (![c.wheel_max_rad_s,c.v_max_m_s,c.w_max_rad_s,c.wheel_radius_mm,c.wheel_distance_mm,
-        ...limits].every(n=>Number.isFinite(n) && n>0)) {
-    box.textContent="绑定四轮并填写有效几何参数后显示理论速度上限。";
+  $("wheelSketch").replaceChildren();
+  c.wheels.forEach((_,i)=>$("wheelSign"+i).textContent="");
+  const geom=manifest.deployment.layouts[c.layout||"omni4"].fields;
+  const valid=(v,f)=>Number.isFinite(v) && v>=f.min && v<=f.max;
+  const complete=Object.entries(geom).every(([k,f])=>valid(k in c?c[k]:f.default,f)) &&
+    (c.layout!=="custom" || c.wheels.every(w=>Object.entries(manifest.deployment.wheel_geometry)
+      .every(([k,f])=>(k==="radius_mm" && w[k]===undefined) || valid(w[k],f))));
+  if (!complete || ![c.wheel_max_rad_s,c.v_max_m_s,c.w_max_rad_s,c.wheel_radius_mm,c.wheel_distance_mm]
+      .every(n=>Number.isFinite(n) && n>0)) {
+    box.textContent="请填写有效的几何参数和速度上限。";
     return;
   }
-  const max=Math.min(c.wheel_max_rad_s,...limits), edge=max*c.wheel_radius_mm;
-  const spin=Math.min(c.w_max_rad_s,edge/c.wheel_distance_mm);
-  const linear=Math.min(c.v_max_m_s,edge*Math.SQRT2/1000);
-  box.textContent=`纯 X / Y 平移 ≤ ${linear.toFixed(3)} m/s。`+(c.heading?
-    `原地旋转 ≤ ${spin.toFixed(3)} rad/s。混合指令四轮等比限幅。`:"当前仅平移。");
-  if (max<c.wheel_max_rad_s)
-    box.textContent+=" 电机限幅更低，最小为 "+max.toFixed(3)+" rad/s。";
+  wheelPlan(c);
+  let rows;
+  try { rows=ChassisGeometry.wheelRows(c); }
+  catch(error) { box.textContent=error.message;return; }
+  rows.forEach((r,i)=>{
+    $("wheelSign"+i).textContent=r.map(n=>Math.abs(n)<1e-7?"0":n>0?"+":"−").join("");
+  });
+  if (!limits.every(n=>Number.isFinite(n) && n>0)) {
+    box.textContent="完成轮位绑定后显示理论速度上限。";
+    return;
+  }
+  const [x,y,w]=[c.v_max_m_s,c.v_max_m_s,c.w_max_rad_s].map((max,j)=>
+    Math.min(max,...rows.map((r,i)=>{
+      const radius=c.wheels[i].radius_mm??c.wheel_radius_mm;
+      return r[j]===0?Infinity:radius*Math.min(c.wheel_max_rad_s,limits[i])/Math.abs(r[j])/(j===2?1:1000);
+    })).toFixed(3));
+  box.textContent=`单轴运动上限　X ${x} m/s　Y ${y} m/s　`+(c.heading?
+    `旋转 ${w} rad/s。混合指令等比限幅。`:"当前仅平移。");
 }
 
 function renderDeployment() {
   renderVofa();
   const c=cfg.chassis, r=cfg.remote;
   const original=c?.profile==="default";
+  const selector=$("layoutSelect");
+  const selected=c?layoutKey(c):selector.value||"default";
+  selector.innerHTML=layoutOptions(!c||original);
+  selector.value=selected;
   $("customizeChassis").hidden=!original;
   $("quickAdd").hidden=!!c?.wheels.some(w=>w.axis);
   $("enableChassis").checked=!!c;
@@ -55,7 +167,7 @@ function renderDeployment() {
   $("deployHint").textContent=original?
     "默认使用 CAN1 #1～4。SWA 打开即响应摇杆，请先回中。模板的 Task_UserInit() 会开启两路 24 V 和一路 5 V。":c?
     "自定义底盘请核对 Task_UserInit() 的供电设置。上电先关 SWA，摇杆回中后再切到使能档。关闭底盘会保留电机。":
-    "勾选底盘默认使用 CAN1 #1～4 的 M3508，或添加其他总线和编号的轮组。";
+    "选择布局后启用底盘。无电机时自动添加 CAN1 的 M3508，已有电机可按轮序绑定。";
   const drive=$("driveSetup"), remote=$("remoteSetup");
   drive.hidden=!c;
   remote.hidden=!r;
@@ -67,30 +179,43 @@ function renderDeployment() {
       const options=choices.map(m=>`<option value="${esc(m.name)}" ${m.name===w.axis?"selected":""}>
         ${esc(m.name)} · ${busKey(m.bus).toUpperCase()} #${esc(m.id)}</option>`);
       return `<div class="binding">
-        <b>轮 ${i+1}<small>${["＋＋","−＋","−−","＋−"][i]}</small></b>
+        <b>轮 ${i+1}<small id="wheelSign${i}"></small></b>
         <select aria-label="轮 ${i+1} 电机" data-wheel="${i}" data-prop="axis">
          <option value="">选择速度轴</option>${options.join("")}</select>
         <select aria-label="轮 ${i+1} 方向" data-wheel="${i}" data-prop="direction">
-         <option value="1">+1 正向</option><option value="-1" ${w.direction===-1?"selected":""}>−1 反向</option></select></div>`;
+         <option value="1">+1 正向</option><option value="-1" ${w.direction===-1?"selected":""}>−1 反向</option></select></div>${layout==="custom"?geometryInputs(w,i):""}`;
     };
-    drive.innerHTML=`<h3>四轮全向 · π/4 布局</h3>
-      <div class="fields">${fields(["wheel_distance_mm","wheel_radius_mm","wheel_max_rad_s","v_max_m_s","w_max_rad_s"])}</div>
+    const layout=c.layout||"omni4", spec=manifest.deployment.layouts[layout];
+    const geometry=Object.keys(spec.fields);
+    if (layout==="omni4" || layout==="omni3") geometry.unshift("wheel_distance_mm");
+    const help={
+      omni4:"轮 1 的滚动正向从 +X 逆时针量起，其余三轮镜像对称。四个轮心到中心等距，滚动方向沿圆周切线。",
+      omni3:"轮 1 的滚动正向从 +X 逆时针量起。轮 2、3 每次逆时针增加 2π/3，轮心沿圆周等间隔分布。",
+      mecanum4:"轮序为左前、右前、右后、左后。滚子轴线俯视呈 X 型，滚动正向均朝前。轮距和轴距量到轮心。",
+      custom:"以旋转中心为原点，从 +X 逆时针量滚动角。滚子偏角为投影方向相对滚动方向的角度，全向轮填 0，麦轮通常为 ±π/4。单轮半径留空时使用公共半径。"
+    };
+    drive.innerHTML=`<h3>${esc(spec.label)}${layout==="custom"?" · "+c.wheels.length+" 轮":""}</h3>
+      <div class="wheel-plan"><div id="wheelSketch"></div>
+        <p><b>俯视 · +X 向右，+Y 向前</b>${help[layout]}<br>箭头表示滚动正向，正旋转为逆时针。</p>
+      </div>
+      <div class="fields">${fields([...geometry,"wheel_radius_mm","wheel_max_rad_s","v_max_m_s","w_max_rad_s"])}</div>
       <details class="measure">
         <summary>用轮心间距或轮径换算</summary>
-        <p class="hint">适用于四个轮心构成正方形的底盘。轮径指轮子外径。</p>
         <div class="row wrap">
          <select id="measureKind" aria-label="测量方式">
-          <option value="diagonal">对角轮心距</option><option value="adjacent">相邻轮心距</option>
-          <option value="diameter">轮径</option>
+          ${layout==="omni4"?'<option value="diagonal">对角轮心距</option><option value="adjacent">正方形边长</option><option value="rectangle">左右轮距与前后轴距</option>':""}
+          ${layout==="omni3"?'<option value="adjacent">等边三角形边长</option>':""}
+          <option value="diameter">车轮外径</option>
          </select>
          <input type="number" step="any" min="0" id="measured" aria-label="实测长度 · mm" placeholder="实测值 · mm">
+         <input type="number" step="any" min="0" id="measuredY" hidden aria-label="前后轴距 · mm" placeholder="前后轴距 · mm">
          <button id="applyMeasure">换算填入</button>
         </div>
       </details>
       <p class="guide hint" id="wheelSummary"></p>
-      <div class="advanced"><h3>轮位绑定 · 符号依次表示 X、Y 正向投影</h3>
+      <div class="advanced"><h3>轮位绑定 · 符号依次表示 +X、+Y、正旋转的投影</h3>
         ${c.wheels.map(binding).join("")}
-        <p class="hint">正旋转时四轮同号。方向按实际安装选择，减速比在电机卡片内设置。</p>
+        <p class="hint">安装方向为 −1 时反转该轮输出。减速比在电机卡片内设置。</p>
       </div>
       <div class="advanced">${fields(["heading"])}
        ${c.heading?`<p class="hint">右 Y 指定目标航向，回中转回上电零位。航向或角速度失联会停机。</p>
@@ -98,18 +223,36 @@ function renderDeployment() {
         '<p class="hint">仅左杆控制平移，右 Y 不参与控制或解锁。需要定角时请接入 HWT101CT 并勾选上方选项。</p>'}
        <p class="hint">右 X 和 SWB 无功能。旧版工程请重新导出完整工程，增量包不更新底盘任务。</p>
       </div>`;
+    $("measureKind").onchange=()=>{
+      const pair=$("measureKind").value==="rectangle";
+      $("measuredY").hidden=!pair;
+      $("measured").placeholder=pair?"左右轮距 · mm":"实测值 · mm";
+    };
     $("applyMeasure").onclick=()=>{
       const kind=$("measureKind").value;
-      const key=kind==="diameter"?"wheel_radius_mm":"wheel_distance_mm";
-      const spec=manifest.deployment.chassis[key];
-      const value=$("measured").valueAsNumber / (kind==="adjacent"?Math.SQRT2:2);
-      if (!Number.isFinite(value) || value<spec.min || value>spec.max)
-        return toast("请核对实测值，"+spec.label+" 须在 "+spec.min+" 至 "+spec.max+" 之间");
-      c[key]=Number(value.toFixed(6));
-      drive.querySelector('[data-param="'+key+'"]').value=c[key];
-      $("measured").value="";
+      const x=$("measured").valueAsNumber, y=$("measuredY").valueAsNumber;
+      if (!(x>0) || (kind==="rectangle" && !(y>0))) return toast("请填写正数长度");
+      const update={};
+      if (kind==="diameter") update.wheel_radius_mm=x/2;
+      else if (kind==="rectangle") {
+        update.wheel_distance_mm=Math.hypot(x,y)/2;
+        update.mount_angle_rad=Math.atan2(x,y);
+      } else if (kind==="adjacent") {
+        update.wheel_distance_mm=x/Math.sqrt(layout==="omni3"?3:2);
+        if (layout==="omni4") update.mount_angle_rad=Math.PI/4;
+      } else update.wheel_distance_mm=x/2;
+      for (const [key,v] of Object.entries(update)) {
+        const f=manifest.deployment.chassis[key] || spec.fields[key];
+        if (!Number.isFinite(v) || v<f.min || v>f.max)
+          return toast("请核对实测值，"+f.label+" 须在 "+f.min+" 至 "+f.max+" 之间");
+        if (key.endsWith("_mm")) update[key]=Number(v.toFixed(6));
+      }
+      Object.assign(c,update);
+      if ("mount_angle_rad" in update) c.layout=layout;
+      for (const key in update) drive.querySelector('[data-param="'+key+'"]').value=c[key];
+      $("measured").value=$("measuredY").value="";
       wheelSummary();change(0);
-      toast("已填入"+(kind==="diameter"?"轮半径":"轮心到中心距离")+" "+c[key]+" mm");
+      toast("已根据实测值更新几何参数");
     };
     wheelSummary();
   } else drive.replaceChildren();
@@ -148,52 +291,91 @@ function setChassisDefaults(next) {
   return next;
 }
 
+function addPresetWheel(project,bus,id,n) {
+  while (project.motors.some(m=>m.name.toLowerCase()==="wheel_"+n)) n++;
+  const name="wheel_"+n;
+  project.motors.push(fillDefaults({...manifest.deployment.wheel_motor,bus,id,name}));
+  return name;
+}
+
 // 添加轮组时先校验完整候选配置，冲突时保留当前工程。
-function addWheelGroup(base,bus,first,heading=manifest.deployment.chassis.heading.default) {
+function addWheelGroup(base,bus,first,heading=manifest.deployment.chassis.heading.default,key="default") {
   const next=clone(base);
   next.modules=[...new Set([...next.modules,busKey(bus),"chassis"])];
   next.remote??=setupDefaults("remote");
-  next.chassis={...setupDefaults("chassis"),...next.chassis,heading,wheels:[]};
-  for (let i=0;i<4;i++) {
-    let n=i+1;
-    while (next.motors.some(m=>m.name.toLowerCase()==="wheel_"+n)) n++;
-    const name="wheel_"+n;
-    next.motors.push(fillDefaults({...manifest.deployment.wheel_motor,bus,id:first+i,name}));
-    next.chassis.wheels.push({axis:name,direction:1});
+  const bindings=[];
+  for (let i=0;i<wheelCount(key);i++) {
+    const name=addPresetWheel(next,bus,first+i,i+1);
+    bindings.push({axis:name,direction:next.chassis?.wheels[i]?.direction??1});
   }
-  return setChassisDefaults(next);
+  bindLayout(next,key,bindings);
+  next.chassis.heading=heading;
+  return key==="default"?setChassisDefaults(next):next;
 }
 
-function enableDrive(base) {
-  if (!base.motors.length) return addWheelGroup(base,"CAN_BUS_1",1);
+function enableDrive(base,key) {
+  if (!base.motors.length) return addWheelGroup(base,"CAN_BUS_1",1,undefined,key);
   const next=clone(base);
   next.modules=[...new Set([...next.modules,"chassis"])];
   next.remote??=setupDefaults("remote");
-  const group=[1,2,3,4].map(id=>next.motors.find(m=>m.bus==="CAN_BUS_1" &&
-    m.driver==="dji" && m.model==="DJI_M3508" && m.mode==="speed" && Number(m.id)===id));
+  const group=Array.from({length:wheelCount(key)},(_,i)=>next.motors.find(m=>m.bus==="CAN_BUS_1" &&
+    m.driver==="dji" && m.model==="DJI_M3508" && m.mode==="speed" && Number(m.id)===i+1));
   const complete=group.every(Boolean);
-  next.chassis={...setupDefaults("chassis"),wheels:group.map(m=>({axis:complete?m.name:"",direction:1}))};
+  bindLayout(next,key,group.map(m=>({axis:complete?m.name:"",direction:1})));
   if (!complete) return next;
-  // 手动新建的四台单轴电机仍是低速调试参数。仅整组未调参时换成底盘默认值。
+  // 手动新建的单轴电机仍是低速调试参数。仅整组未调参时换成底盘默认值。
   const single=fillDefaults({driver:"dji",model:"DJI_M3508",mode:"speed"});
   delete single.id;
   if (group.every(m=>matchesDefaults(m,single))) {
     for (const m of group) Object.assign(m,manifest.deployment.wheel_motor);
   }
-  return setChassisDefaults(next);
+  return key==="default"?setChassisDefaults(next):next;
+}
+
+// 只为连续的 M3508 预设组补第 4 轮。其他同号轴须由用户明确选择。
+function fourthWheel(project,bindings) {
+  const group=bindings.map(w=>project.motors.find(m=>m.name===w.axis));
+  const bus=group[0]?.bus, first=Number(group[0]?.id);
+  const matches=(m,i)=>m?.name==="wheel_"+(i+1) && m.bus===bus && Number(m.id)===first+i &&
+    m.driver==="dji" && m.model==="DJI_M3508" && m.mode==="speed";
+  if (![1,5].includes(first) || !group.every(matches)) return "";
+  const used=project.motors.find(m=>m.bus===bus && Number(m.id)===first+3);
+  if (used) return matches(used,3)?used.name:"";
+  if (project.motors.length>=manifest.project.max_motors) return "";
+  return addPresetWheel(project,bus,first+3,4);
+}
+
+function switchLayout(key) {
+  const old=cfg.chassis;
+  if (!old) return;
+  const count=wheelCount(key);
+  const bindings=old.wheels.slice(0,count);
+  if (count>bindings.length) bindings.push({axis:fourthWheel(cfg,bindings),direction:1});
+  bindLayout(cfg,key,bindings);
+  renderMotors();change(0);
+  if (count<old.wheels.length) toast("轮 4 已解除绑定，原电机仍保留在电机列表中");
+  else if (bindings.some(w=>!w.axis)) toast("请添加或选择缺少的速度轴");
+  else if (count>old.wheels.length) toast("已绑定轮 4，请核对电调编号、方向和限幅");
 }
 
 function wireDeployment() {
+  $("newLayout").innerHTML=layoutOptions();
+  $("layoutSelect").onchange=e=>switchLayout(e.target.value);
   $("newChassis").onclick=()=>{
     $("newDialog").close();
     const base={schema_version:manifest.schema_version,project_name:"RC_Chassis",modules:[],motors:[]};
-    setProject(addWheelGroup(base,"CAN_BUS_1",1),manifest.default_directory);
+    setProject(addWheelGroup(base,"CAN_BUS_1",1,undefined,$("newLayout").value),manifest.default_directory);
   };
-  $("customizeChassis").onclick=()=>{
-    cfg.chassis.profile="custom";
-    renderMotors();change(0);
+  $("customizeChassis").onclick=()=>switchLayout("omni4");
+  $("driveLayout").onchange=()=>{
+    const n=wheelCount($("driveLayout").value);
+    $("driveGroup").options[0].text="1–"+n+" · TX 0x200";
+    $("driveGroup").options[1].text="5–"+(n+4)+" · TX 0x1FF";
   };
   $("quickAdd").onclick=()=>{
+    $("driveLayout").innerHTML=layoutOptions(!cfg.chassis);
+    $("driveLayout").value=$("layoutSelect").value;
+    $("driveLayout").onchange();
     $("driveBus").value=filter || manifest.buses[0];
     $("driveGroup").value="1";
     $("driveHeading").checked=cfg.chassis?.heading ?? manifest.deployment.chassis.heading.default;
@@ -204,7 +386,7 @@ function wireDeployment() {
     const dialog=$("driveDialog");
     dialog.inert=true;
     try {
-      const next=addWheelGroup(cfg,$("driveBus").value,Number($("driveGroup").value),$("driveHeading").checked);
+      const next=addWheelGroup(cfg,$("driveBus").value,Number($("driveGroup").value),$("driveHeading").checked,$("driveLayout").value);
       const checked=await api("validate",next);
       if (!dialog.open) return;
       if (!checked.ok) throw new Error(checked.errors.join("；"));
@@ -217,7 +399,7 @@ function wireDeployment() {
   };
   $("enableChassis").onchange=e=>{
     if (e.target.checked) {
-      cfg=enableDrive(cfg);
+      cfg=enableDrive(cfg,$("layoutSelect").value);
     } else {
       choose("chassis",false);
       delete cfg.chassis;
@@ -234,10 +416,13 @@ function wireDeployment() {
   $("deploy").oninput=e=>{
     const node=e.target, {section,param,wheel,prop}=node.dataset;
     if (section) {
+      if (param==="mount_angle_rad" && !cfg.chassis.layout) cfg.chassis.layout="omni4";
       cfg[section][param]=node.type==="checkbox"?node.checked:node.value===""?null:Number(node.value);
       if (param==="heading") renderDeployment();
     } else if (wheel!==undefined) {
-      cfg.chassis.wheels[wheel][prop]=prop==="axis"?node.value:Number(node.value);
+      const target=cfg.chassis.wheels[wheel];
+      if (prop==="radius_mm" && node.value==="") delete target[prop];
+      else target[prop]=prop==="axis"?node.value:node.value===""?null:Number(node.value);
     } else return;
     wheelSummary();change();
   };
@@ -249,9 +434,13 @@ function vofaAvailable(group) {
   return group.source==="heading" ? !!cfg.chassis?.heading : !!cfg[group.source];
 }
 
+function vofaSignals(group) {
+  return Object.keys(group.signals).filter(k=>k!=="wheel_4" || cfg.chassis?.wheels.length!==3);
+}
+
 function vofaKeys(availableOnly=false, defaultsOnly=false) {
   return manifest.usb_vofa.groups.filter(g=>(!availableOnly || vofaAvailable(g)) && (!defaultsOnly || !g.optional))
-    .flatMap(g=>Object.keys(g.signals));
+    .flatMap(vofaSignals);
 }
 
 function renderVofa() {
@@ -260,7 +449,7 @@ function renderVofa() {
   $("enableVofa").disabled=!setup && !available.length;
   $("vofaOptions").hidden=!setup;
   $("vofaSummary").textContent="";
-  $("vofaHint").textContent=!available.length?"先启用下方的四轮全向底盘或 FS-i6X 遥控器。":
+  $("vofaHint").textContent=!available.length?"先启用下方的底盘或 FS-i6X 遥控器。":
     setup?"USB CDC · JustFloat，按原车顺序发送选中的信号。":
     "可选 "+available.length+" 路信号，开启后自动配置 USB CDC 和绘图驱动。";
   if (!setup) return;
@@ -268,10 +457,11 @@ function renderVofa() {
   $("vofaSummary").textContent=n+" 路 · "+1000/setup.period_ms+" Hz · "+(n?(n+1)*4:0)+" B/帧";
   $("vofaPeriod").value=String(setup.period_ms);
   $("vofaGroups").innerHTML=spec.groups.map((group,i)=>{
-    const enabled=vofaAvailable(group), names=Object.keys(group.signals);
+    const enabled=vofaAvailable(group), names=vofaSignals(group);
     const all=names.every(k=>keys.includes(k));
     if (!enabled && !names.some(k=>keys.includes(k))) return "";
-    const inputs=Object.entries(group.signals).map(([k,label])=>{
+    const inputs=names.map(k=>{
+      const label=group.signals[k];
       const ch=keys.indexOf(k);
       return `<label class="signal"><input type="checkbox" data-signal="${k}" ${ch>=0?"checked":""}
         ${!enabled && ch<0?"disabled":""}>${esc(label)}<b>${ch>=0?"CH"+ch:""}</b></label>`;
@@ -317,7 +507,7 @@ function wireVofa() {
     if (!button) return;
     const {signals,only,group}=button.dataset;
     if (signals) return select(new Set(signals==="all"?vofaKeys(true):[]));
-    const item=spec.groups[only??group], names=Object.keys(item.signals);
+    const item=spec.groups[only??group], names=vofaSignals(item);
     if (only!==undefined) return select(new Set(names));
     const keys=new Set(cfg.usb_vofa.channels);
     const remove=!vofaAvailable(item) || names.every(k=>keys.has(k));

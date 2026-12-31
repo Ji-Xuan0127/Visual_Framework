@@ -13,10 +13,8 @@
 {% endif %}
 {% if 'chassis' in enabled %}
 #include "chassis.h"
-{% endif %}
-{% if config.get('chassis', {}).get('profile') == 'default' %}
-#if CHASSIS_CONTROL_VERSION != 1
-#error "Export a full project for the default chassis controller"
+#if CHASSIS_CONTROL_VERSION != 2
+#error "Export a full project for multi-layout chassis support"
 #endif
 {% endif %}
 
@@ -110,9 +108,12 @@ const {{ key }}_config_t {{ key }}_config = {
     .{{ field }} = {{ value | cf if spec.type == 'number' else value | lower if spec.type == 'boolean' else value }},
 {% endfor %}
 {% if key == 'chassis' %}
+    .individual_arms = {{ 'true' if config.chassis.get('layout') in ('mecanum4', 'custom') else 'false' }},
     .wheels = {
 {% for wheel in config.chassis.wheels %}
-        { .axis = AXIS_{{ wheel.axis | upper }}, .direction = {{ wheel.direction }} },
+{% set row = rows[loop.index0] %}
+        { .axis = AXIS_{{ wheel.axis | upper }}, .direction = {{ wheel.direction }},
+          .kx = {{ row[0] | cf }}, .ky = {{ row[1] | cf }}, .arm_mm = {{ row[2] | cf }}, .radius_mm = {{ wheel.get('radius_mm', 0) | cf }} },
 {% endfor %}
     },
 {% endif %}

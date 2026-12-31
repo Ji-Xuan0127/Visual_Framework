@@ -48,8 +48,9 @@ def build(offline=False):
     html = (gen.HERE / "static/index.html").read_text(encoding="utf-8")
     assert html.count("<!-- PAGES_ASSETS -->") == 1
     html = html.replace("<!-- PAGES_ASSETS -->", "\n".join(scripts))
-    ui = (gen.HERE / "static/deployment.js").read_text(encoding="utf-8")
-    html = html.replace('<script src="/deployment.js"></script>', "<script>\n" + ui + "\n</script>")
+    for script in ("geometry.js", "deployment.js"):
+        ui = (gen.HERE / "static" / script).read_text(encoding="utf-8")
+        html = html.replace(f'<script src="/{script}"></script>', "<script>\n" + ui + "\n</script>")
     (OUTPUT / "index.html").write_text(html, encoding="utf-8", newline="\n")
     if offline:
         # 固件包和压缩库内嵌在同一文件，下载时仍经过浏览器版相同的 SHA-256 校验。

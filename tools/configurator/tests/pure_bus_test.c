@@ -359,7 +359,7 @@ static void drive_tick(bool enable, int right_y, bool flip, uint8_t flags)
     pack_sbus(sbus, channels, flags);
     dma_input(&huart5, sbus, sizeof sbus);
     dma_input(&huart7, wit, sizeof wit);
-    for (unsigned i = 0; i < 4; ++i) {
+    for (unsigned i = 0; i < CHASSIS_WHEELS; ++i) {
 #if APP_USE_USB_VOFA
         if (moving) {
             int rpm = (i % 2 ? -60 : 60) * (int)(i + 1);
@@ -404,8 +404,16 @@ void test_drive_bus(void)
         drive_tick(true, 124, i % 2, 0);
         assert(bytes_seen == 25 * (i + 4) && s->running && sent == before + 1);
         assert(fabsf(s->heading.target_rad - 124.0f / 247.168263f) < 0.0001f);
-        assert(s->command.w_rad_s < 0 && (wheel_frame[0] & 0x80));
-        for (unsigned j = 1; j < 4; ++j) assert(!memcmp(wheel_frame, wheel_frame + 2*j, 2));
+        assert(s->command.w_rad_s < 0);
+        for (unsigned j = 0; j < CHASSIS_WHEELS; ++j) {
+            int16_t raw = (int16_t)((wheel_frame[2*j] << 8) | wheel_frame[2*j+1]);
+            /* 这里独立力臂用例为 X 型麦轮。顺时针旋转，左前和左后为正。 */
+            bool positive = chassis_config.individual_arms && (j == 0 || j == 3);
+            assert(positive ? raw > 0 : raw < 0);
+        }
+        if (CHASSIS_WHEELS == 3) assert(wheel_frame[6] == 0 && wheel_frame[7] == 0);
+        if (!chassis_config.individual_arms)
+            for (unsigned j = 1; j < CHASSIS_WHEELS; ++j) assert(!memcmp(wheel_frame, wheel_frame + 2*j, 2));
 #if APP_USE_USB_VOFA
         if (i == 0) {
             assert(usb_frames == 1 && usb_bytes == (APP_VOFA_COUNT + 1) * sizeof(float));
@@ -415,8 +423,9 @@ void test_drive_bus(void)
             const float rc[] = {0,1025,1140,1027,250,300,1807,2047,0,0};
             assert(!memcmp(f, rc, sizeof rc));
             assert(f[10]==0 && f[11]==0 && f[12]==s->command.w_rad_s && f[13]==0);
-            for (unsigned j=14; j<19; ++j) assert(f[j]==0);
-            assert(fabsf(f[19]-124.0f/4.3139f)<0.0001f && f[20]==s->heading.reference_rad_s && f[21]==0);
+            const unsigned yaw = 14 + CHASSIS_WHEELS;
+            for (unsigned j=14; j<=yaw; ++j) assert(f[j]==0);
+            assert(fabsf(f[yaw+1]-124.0f/4.3139f)<0.0001f && f[yaw+2]==s->heading.reference_rad_s && f[yaw+3]==0);
 #if APP_VOFA_COUNT == 24
             assert(f[22] == 0 && f[23] == 0);
 #endif
@@ -452,19 +461,20 @@ void test_drive_bus(void)
     unsigned previous_frames = usb_frames;
     for (unsigned i = 0; i < 5; ++i) drive_tick(true, 0, false, 0);
     assert(s->running && usb_frames == previous_frames + 1);
-    float f[22];
+    const unsigned yaw = 14 + CHASSIS_WHEELS;
+    float f[18 + CHASSIS_WHEELS];
     memcpy(f, usb_tx, sizeof f);
     assert(fabsf(f[10] - 1.368f) < 0.0001f && fabsf(f[11] - 1.026f) < 0.0001f);
     assert(fabsf(f[13] - 1.71f) < 0.0001f);
-    for (unsigned i = 0; i < 4; ++i) {
+    for (unsigned i = 0; i < CHASSIS_WHEELS; ++i) {
         float omega = (i % 2 ? -1.0f : 1.0f) * (i + 1) * 6.2831853f * 187 / 3591;
         assert(fabsf(f[14 + i] - omega) < 0.0001f);
     }
-    assert(fabsf(f[18] - 45) < 0.0001f && f[19] == 0);
-    assert(fabsf(f[21] - 34.90658504f / 128) < 0.0001f);
+    assert(fabsf(f[yaw] - 45) < 0.0001f && f[yaw+1] == 0);
+    assert(fabsf(f[yaw+3] - 34.90658504f / 128) < 0.0001f);
 
     /* 电脑未连接、已连接但不读、临时禁用 USB IRQ、重新枚举。每段跨过
-     * 遥控、航向和电机超时时间，检查每一拍都有非零的四轮电流帧。 */
+     * 遥控、航向和电机超时时间，检查每一拍都有非零的轮组电流帧。 */
     for (unsigned phase = 0; phase < 4; ++phase) {
         hUsbDeviceHS.dev_state = phase ? USBD_STATE_CONFIGURED : USBD_STATE_DEFAULT;
         hUsbDeviceHS.pClassData = phase ? &cdc : NULL;

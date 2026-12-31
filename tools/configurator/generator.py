@@ -15,8 +15,10 @@ from pathlib import Path
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 if __package__:
+    from .geometry import wheel_rows
     from .validation import HERE, MANIFEST, MODULES, validate
 else:  # 直接运行 generator.py
+    from geometry import wheel_rows
     from validation import HERE, MANIFEST, MODULES, validate
 
 ROOT = HERE.parents[1]
@@ -77,6 +79,7 @@ def render(config):
 
     context = dict(report, modules=MODULES, motors=motors, catalog=sources(MODULES),
                    deployment=MANIFEST["deployment"],
+                   rows=wheel_rows(config["chassis"]) if "chassis" in enabled else [],
                    selected=sources(_compiled_modules(enabled)),
                    can_mask=sum(1 << (int(k[-1]) - 1) for k in enabled if "bus" in MODULES[k]),
                    serial_mask=sum(1 << MODULES[k]["index"] for k in enabled if "port" in MODULES[k]),
@@ -160,10 +163,10 @@ def _check_modules(project, report):
         header = project / "User_File/2_Device/Remote/dvc_remote.h"
         if "#define REMOTE_FIXED_Y 1" not in header.read_text(encoding="utf-8-sig").splitlines():
             raise ConfigError("旧版遥控任务不支持右 Y 定角。请另存为新工程并迁移手写任务")
-    if report["config"].get("chassis", {}).get("profile") == "default":
+    if "chassis" in enabled:
         header = project / "User_File/3_Module/Chassis/chassis.h"
-        if "#define CHASSIS_CONTROL_VERSION 1" not in header.read_text(encoding="utf-8-sig").splitlines():
-            raise ConfigError("旧版底座缺少默认底盘速度环，请完整导出新工程并迁移手写任务")
+        if "#define CHASSIS_CONTROL_VERSION 2" not in header.read_text(encoding="utf-8-sig").splitlines():
+            raise ConfigError("旧版底座不支持多布局底盘，请完整导出新工程并迁移手写任务")
 
 
 def _revision(project):

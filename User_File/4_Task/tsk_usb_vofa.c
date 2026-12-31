@@ -82,7 +82,9 @@ static float sample(vofa_signal_t signal, uint32_t now_ms)
     case VOFA_SIG_WHEEL_3:
     case VOFA_SIG_WHEEL_4: {
         /* 按绑定的轮序读取电机实测输出轴速度，不能用目标轮速代替反馈。 */
-        motor_axis_t axis = chassis_config.wheels[signal - VOFA_SIG_WHEEL_1].axis;
+        unsigned index = signal - VOFA_SIG_WHEEL_1;
+        if (index >= CHASSIS_WHEELS) return 0.0f;
+        motor_axis_t axis = chassis_config.wheels[index].axis;
         motor_motion_t motion;
         return motor_read_motion(axis, now_ms, &motion) ? motion.velocity_rad_s : 0.0f;
     }

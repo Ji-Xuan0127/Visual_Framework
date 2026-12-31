@@ -6,10 +6,11 @@ from pathlib import Path
 
 from test_configurator import (CHASSIS, DEFAULT_CHASSIS, DRIVERS, LEGACY_REMOTE, MINIMAL, MULTI, PURE, PURE_HAL,
                                direct_drive, gen, invalid_deployments, mixed_drive, motor, pure_mixed_drive, validate,
-                               with_vofa)
+                               asymmetric_drive, layout_drive, LAYOUTS, VOFA_THREE, with_vofa)
 from validation import MANIFEST
 
 cases = [gen.read_config(gen.ROOT / gen.CONFIG), MINIMAL, MULTI, CHASSIS, direct_drive(), mixed_drive(),
+         *map(layout_drive, LAYOUTS), asymmetric_drive(), with_vofa(layout_drive("omni3"), VOFA_THREE),
          DEFAULT_CHASSIS, dict(DEFAULT_CHASSIS, remote={"swa": 8}),
          with_vofa(DEFAULT_CHASSIS), with_vofa(CHASSIS, ["wheel_3","vx","left_y"], 20),
          with_vofa(DEFAULT_CHASSIS, ["missed_ticks","drive_state","swa"]),
@@ -57,8 +58,10 @@ const nodes={}, $=id=>nodes[id]??={querySelector:()=>null};
 function choose(k,on) {
   cfg.modules=on?[...new Set([...cfg.modules,k])]:cfg.modules.filter(m=>m!==k);
 }
-const ui=Function("manifest","cfg","$","choose","change","esc",
-  src+"\\nreturn {wireVofa,renderVofa}")(manifest,cfg,$,choose,()=>{},String);
+const geometry=require("../static/geometry.js");
+const ui=Function("manifest","cfg","$","choose","change","esc","ChassisGeometry","fillDefaults",
+  src+"\\nreturn {wireVofa,renderVofa,layoutConfig,bindLayout,fourthWheel}")(
+    manifest,cfg,$,choose,()=>{},String,geometry,m=>m);
 ui.wireVofa();
 ui.renderVofa();
 assert(!$("enableVofa").disabled && $("vofaOptions").hidden);
@@ -80,6 +83,34 @@ assert(api.validate(cfg).ok && cfg.usb_vofa.channels.length===24);
 assert.deepEqual(cfg.usb_vofa.channels.slice(-2),["drive_state","missed_ticks"]);
 toggle(false);
 assert(!cfg.usb_vofa && !cfg.modules.includes("usb_vofa") && api.validate(cfg).ok);
+// 三轮只上报真实轮速，切回四轮时不自动接管其他同号电机。
+toggle(true);
+ui.bindLayout(cfg,"omni3",cfg.chassis.wheels.slice(0,3));
+assert(api.validate(cfg).ok && cfg.usb_vofa.channels.length===21);
+toggle(false);
+toggle(true);
+assert(api.validate(cfg).ok && cfg.usb_vofa.channels.length===21);
+click({only:"2"});
+assert.deepEqual(cfg.usb_vofa.channels,["wheel_1","wheel_2","wheel_3"]);
+click({signals:"all"});
+assert(api.validate(cfg).ok && cfg.usb_vofa.channels.length===23);
+assert.equal(ui.fourthWheel(cfg,cfg.chassis.wheels),"wheel_4");
+cfg.motors[3].name="other";
+assert.equal(ui.fourthWheel(cfg,cfg.chassis.wheels),"");
+cfg.motors.pop();
+const fourth=ui.fourthWheel(cfg,cfg.chassis.wheels);
+assert.equal(fourth,"wheel_4");
+const four=[...cfg.chassis.wheels,{axis:fourth,direction:1}];
+// 展开预设后各轮的速度投影不变，大角度三轮也能转为合法的独立轮位。
+cfg.chassis.mount_angle_rad=5.9;
+const tri=ui.layoutConfig(cfg.chassis,"custom3",cfg.chassis.wheels);
+assert(api.validate({...cfg,chassis:tri}).ok);
+const mec=ui.layoutConfig(cfg.chassis,"mecanum4",four);
+const independent=ui.layoutConfig(mec,"custom4",four);
+assert.deepEqual(geometry.wheelRows(independent),geometry.wheelRows(mec));
+independent.wheels[0].radius_mm=88;
+const reduced=ui.layoutConfig(independent,"custom3",four.slice(0,3));
+assert.deepEqual(reduced.wheels,independent.wheels.slice(0,3));
 process.stdout.write(JSON.stringify(cases.map(item=>{
   const report=api.validate(item);
   return [report,report.ok ? api.render(item) : null];

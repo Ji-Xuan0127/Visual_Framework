@@ -93,7 +93,7 @@ static bool set_velocity(const task_status_t *status, uint32_t now)
     if (!chassis_solve_motion(cfg, &state.command, state.wheel_rad_s)) {
         return false;
     }
-    /* 单轮的目标限幅可能更低。四轮一起降速，保持平移、旋转的比例。 */
+    /* 单轴限幅可能更低。所有轮速同比缩放，遥测保留底盘级限幅后的目标。 */
     float scale = 1.0f;
     for (unsigned i = 0; i < CHASSIS_WHEELS; ++i) {
         float magnitude = fabsf(state.wheel_rad_s[i]);

@@ -143,7 +143,7 @@
       "files": ["2_Device/WIT_IMU/dvc_hwt101ct.c", "2_Device/WIT_IMU/dvc_hwt101ct.h"]
     },
     "chassis": {
-      "label": "四轮全向底盘",
+      "label": "底盘解算",
       "depends": ["remote", "can"],
       "files": ["3_Module/Chassis/chassis.c", "3_Module/Chassis/chassis.h",
                 "4_Task/tsk_chassis_action.c", "4_Task/tsk_chassis_action.h"]
@@ -256,17 +256,37 @@
                   "vra":"VRA", "vrb":"VRB", "swa":"SWA", "swb":"SWB", "swc":"SWC", "swd":"SWD"}},
       {"source":"chassis", "label":"底盘目标速度", "unit":"限幅后",
        "signals":{"vx":"X · m/s", "vy":"Y · m/s", "w":"旋转 · rad/s", "speed":"合速度 · m/s"}},
-      {"source":"chassis", "label":"四轮实测转速", "unit":"输出轴 rad/s",
+      {"source":"chassis", "label":"车轮实测转速", "unit":"输出轴 rad/s",
        "signals":{"wheel_1":"轮 1", "wheel_2":"轮 2", "wheel_3":"轮 3", "wheel_4":"轮 4"}},
       {"source":"heading", "label":"航向双环", "unit":"HWT101CT",
        "signals":{"yaw":"当前航向 · °", "target_yaw":"目标航向 · °",
                   "omega_ref":"外环给定 · rad/s", "gyro_z":"陀螺 Z · rad/s"}},
       {"source":"chassis", "label":"底盘诊断", "unit":"可选", "optional":true,
        "signals":{"drive_state":"运行状态码", "missed_ticks":"累计漏拍数"},
-       "hint":"0 运行，1 串口未就绪，2 遥控离线，3 航向离线，4 CAN 故障，5～8 轮 1～4 离线，9 SWA 关闭，10 未解锁，11 等待电机使能。"}
+       "hint":"0 运行，1 串口未就绪，2 遥控离线，3 航向离线，4 CAN 故障，车轮离线为轮号加 4，9 SWA 关闭，10 未解锁，11 等待电机使能。"}
     ]
   },
   "deployment": {
+    "layouts": {
+      "omni4": {"label":"四轮全向 · 对称可调角", "count":4, "fields":{
+        "mount_angle_rad":{"label":"轮 1 滚动角 · rad", "type":"number", "default":0.7853981633974483, "min":0, "max":1.5707963267948966}
+      }},
+      "mecanum4": {"label":"四轮麦克纳姆 · X 型", "count":4, "fields":{
+        "track_mm":{"label":"左右轮距 · mm", "type":"number", "default":500, "min":1, "max":20000},
+        "wheelbase_mm":{"label":"前后轴距 · mm", "type":"number", "default":500, "min":1, "max":20000}
+      }},
+      "omni3": {"label":"三轮全向 · 等间隔", "count":3, "fields":{
+        "mount_angle_rad":{"label":"轮 1 滚动角 · rad", "type":"number", "default":0, "min":-6.283185307179586, "max":6.283185307179586}
+      }},
+      "custom": {"label":"独立轮位", "fields":{}}
+    },
+    "wheel_geometry": {
+      "x_mm":{"label":"轮心 X · mm", "type":"number", "min":-10000, "max":10000},
+      "y_mm":{"label":"轮心 Y · mm", "type":"number", "min":-10000, "max":10000},
+      "angle_rad":{"label":"滚动角 · rad", "type":"number", "min":-6.283185307179586, "max":6.283185307179586},
+      "roller_rad":{"label":"滚子偏角 · rad", "type":"number", "min":-1.5, "max":1.5, "default":0},
+      "radius_mm":{"label":"轮半径 · mm", "type":"number", "min":1, "max":2000}
+    },
     "remote": {
       "right_x": {"label":"右 X · 未分配", "type":"channel", "default":1},
       "left_y":  {"label":"左 Y · 平移", "type":"channel", "default":2},

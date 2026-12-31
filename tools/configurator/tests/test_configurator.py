@@ -92,7 +92,62 @@ def pure_mixed_drive():
     return cfg
 
 
+def layout_drive(key):
+    cfg = copy.deepcopy(CHASSIS)
+    c = cfg["chassis"]
+    count = int(key[-1])
+    cfg["motors"] = cfg["motors"][:count]
+    c.update(wheels=c["wheels"][:count], profile="custom", wheel_radius_mm=100,
+             wheel_distance_mm=250, layout=key)
+    if key == "mecanum4":
+        c.update(track_mm=480, wheelbase_mm=620)
+    elif key == "omni4":
+        c.update(mount_angle_rad=math.pi/6)
+    elif key.startswith("custom"):
+        c["layout"] = "custom"
+        c["wheels"][0].update(x_mm=250, y_mm=-200, angle_rad=0)
+        c["wheels"][1].update(x_mm=250, y_mm=200, angle_rad=math.pi/2)
+        c["wheels"][2].update(x_mm=-300, y_mm=100, angle_rad=math.pi/2,
+                              roller_rad=math.pi/4, radius_mm=50)
+        if count == 4:
+            c["wheels"][3].update(x_mm=-300, y_mm=-150, angle_rad=-math.pi/2, direction=-1)
+    return cfg
+
+
+LAYOUTS = ("omni3", "omni4", "mecanum4", "custom3", "custom4")
+VOFA_THREE = [k for k in VOFA_KEYS if k != "wheel_4"]
+
+
+def asymmetric_drive():
+    cfg = layout_drive("custom4")
+    for wheel, (x, y, angle, roller) in zip(cfg["chassis"]["wheels"], [
+            (211.5, -152, 0.37, 0), (215, 197.8, 2.45, 0.29),
+            (-246, 178, -2.88, -0.68), (-209.5, -191, -0.41, 0)], strict=True):
+        wheel.update(x_mm=x, y_mm=y, angle_rad=angle, roller_rad=roller)
+    return cfg
+
+
 def invalid_deployments():
+    for changes in (dict(layout="omni3"), dict(layout="other"), dict(layout=None),
+                    dict(layout="omni4", mount_angle_rad=0), dict(layout="omni4", mount_angle_rad=math.pi/2),
+                    dict(layout="mecanum4", track_mm=0), dict(layout="mecanum4", wheelbase_mm=False),
+                    dict(layout="mecanum4", profile="default"), dict(layout="custom"),
+                    dict(layout="omni4", mount_angle_rad=1, profile="default")):
+        yield dict(CHASSIS, chassis=dict(CHASSIS["chassis"], **changes))
+    yield with_vofa(layout_drive("omni3"), ["wheel_4"])
+    for changes in (dict(x_mm=250, y_mm=200), dict(x_mm=None), dict(angle_rad=True),
+                    dict(roller_rad=math.pi/2), dict(radius_mm=0)):
+        bad = layout_drive("custom3")
+        bad["chassis"]["wheels"][0].update(changes)
+        yield bad
+    bad = layout_drive("custom4")
+    for wheel in bad["chassis"]["wheels"]:
+        wheel.update(angle_rad=0, roller_rad=0)
+    yield bad  # 所有轮平行，无法侧移
+    bad = layout_drive("custom3")
+    for wheel in bad["chassis"]["wheels"]:
+        wheel.update(angle_rad=math.atan2(wheel["y_mm"], wheel["x_mm"]), roller_rad=0)
+    yield bad  # 各轮滚动方向都指向径向，能平移但不能控制旋转
     for key, changes in (
         ("remote", dict(swa=1)), ("remote", dict(swa=17)), ("remote", dict(left_x=0)),
         ("remote", dict(swb_dir=False)), ("remote", dict(right_x_mid=2048)),
@@ -128,6 +183,34 @@ def hashes(root):
 
 
 class Rules(unittest.TestCase):
+    def test_layouts(self):
+        for key in LAYOUTS:
+            cfg = layout_drive(key)
+            clean = validate(cfg)["config"]
+            self.assertEqual(gen.render(cfg), gen.render(clean))
+            count = int(key[-1])
+            self.assertEqual(len(clean["chassis"]["wheels"]), count)
+            self.assertEqual(validate(cfg)["groups"][0]["axes"].count(None), 4 - count)
+            self.assertIn(f"#define APP_CHASSIS_WHEELS {count}".encode(),
+                          gen.render(cfg)[gen.GENERATED / "app_config.h"])
+        self.assertTrue(validate(with_vofa(layout_drive("omni3"), VOFA_THREE))["ok"])
+        cfg = layout_drive("omni3")
+        cfg["chassis"]["mount_angle_rad"] = math.pi/2
+        rows = gen.wheel_rows(validate(cfg)["config"]["chassis"])
+        self.assertEqual(rows[0], (0, 1, 250))
+        self.assertAlmostEqual(rows[1][0], -math.sqrt(3)/2)
+
+    def test_asymmetric_projection(self):
+        c = validate(asymmetric_drive())["config"]["chassis"]
+        # 在各轮心计算刚体局部速度，再直接投影到自由滚动方向的法线。
+        vx, vy, w = 1.31, -0.72, -2.3
+        for (kx, ky, arm), wheel in zip(gen.wheel_rows(c), c["wheels"], strict=True):
+            angle = wheel["angle_rad"] + wheel["roller_rad"]
+            local_x = vx - w * wheel["y_mm"] / 1000
+            local_y = vy + w * wheel["x_mm"] / 1000
+            speed = (local_x * math.cos(angle) + local_y * math.sin(angle)) / math.cos(wheel["roller_rad"])
+            self.assertAlmostEqual(kx * vx + ky * vy + arm * w / 1000, speed, places=7)
+
     def test_usb_vofa(self):
         cfg = with_vofa(DEFAULT_CHASSIS, list(reversed(VOFA_KEYS)))
         report = validate(cfg)
@@ -350,7 +433,7 @@ class Export(unittest.TestCase):
         target = self.create(CHASSIS)
         (target / "User_File/3_Module/Chassis/chassis.h").write_text("/* legacy */", encoding="utf-8")
         before = hashes(target)
-        with self.assertRaisesRegex(gen.ConfigError, "默认底盘速度环"):
+        with self.assertRaisesRegex(gen.ConfigError, "多布局底盘"):
             gen.generate(DEFAULT_CHASSIS, target, update=True, revision=gen.load_project(target)["revision"])
         self.assertEqual(before, hashes(target))
 
@@ -506,6 +589,9 @@ class Export(unittest.TestCase):
         before = hashes(target / gen.TASK)
         remote = dict(MINIMAL, project_name="RC_Chassis", modules=["remote"])
         for cfg, preset in [(DEFAULT_CHASSIS, "Debug"), (with_vofa(DEFAULT_CHASSIS), "Debug"),
+                            (with_vofa(layout_drive("omni3"), VOFA_THREE), "Debug"),
+                            (layout_drive("mecanum4"), "Debug"), (layout_drive("omni4"), "Release"),
+                            (layout_drive("custom3"), "Release"), (layout_drive("custom4"), "Release"),
                             (with_vofa(CHASSIS, ["vx","vy","wheel_2","yaw"], 10), "Release"),
                             (CHASSIS, "Release"), (with_vofa(direct_drive(), ["speed","wheel_1"]), "Debug"),
                             (direct_drive(), "Debug"), (with_vofa(remote, ["swa"]), "Debug"),
@@ -523,11 +609,12 @@ class Export(unittest.TestCase):
             self.assertEqual("tsk_chassis_action.c" in commands, "chassis" in cfg)
             self.assertEqual("dvc_hwt101ct.c" in commands, cfg.get("chassis", {}).get("heading", False))
 
-    def host_exe(self, project, test, sources, *, hal=False):
+    def host_exe(self, project, test, sources, *, hal=False, defines=()):
         user = project / "User_File"
         exe = project / (test + ".exe")
         flags = ["-std=gnu11" if hal else "-std=c11", "-DDM02_GENERATED", "-Wall", "-Wextra",
                  "-Werror", "-O2", "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections"]
+        flags.extend("-D" + key for key in defines)
         if SANITIZE:
             flags += ["-fsanitize=address,undefined", "-fno-sanitize-recover=all",
                       "-fno-omit-frame-pointer", "-no-pie"]
@@ -547,6 +634,15 @@ class Export(unittest.TestCase):
         subprocess.run(["gcc", *flags, *includes, str(Path(__file__).with_name(test + ".c")),
                         *map(str, sources), "-o", str(exe), "-lm"], check=True)
         subprocess.run([str(exe)], check=True, cwd=project)
+
+    @unittest.skipUnless(HOST, "加 --host 验证多底盘几何、角度和等比限幅")
+    def test_host_layouts(self):
+        for key in LAYOUTS:
+            project = self.create(dict(layout_drive(key), project_name=key))
+            self.host_exe(project, "chassis_layout_test",
+                          [project / gen.GENERATED / "app_generated.c",
+                           project / "User_File/3_Module/Chassis/chassis.c"],
+                          defines=("TEST_" + key.upper(),))
 
     @unittest.skipUnless(HOST, "加 --host 验证 Pure 算法、姿态解算和设备协议")
     def test_host_pure_algorithms(self):
@@ -580,10 +676,12 @@ class Export(unittest.TestCase):
         for config in (PURE, PURE_HAL):
             self.run_pure_hal(config)
 
-    @unittest.skipUnless(HOST, "加 --host 从 DMA 接收中断到四轮 CAN 合帧验证 Pure 集成")
+    @unittest.skipUnless(HOST, "加 --host 从 DMA 接收中断到 CAN 合帧验证 Pure 集成")
     def test_host_pure_drive(self):
         # 默认底盘使用同一组输入验证 USB 关闭、VOFA 原车 22 路和额外诊断两路。
         for cfg in (dict(CHASSIS, modules=[*CHASSIS["modules"], "usb"]),
+                    with_vofa(dict(layout_drive("omni3"), project_name="ThreeWheels"), VOFA_THREE),
+                    dict(layout_drive("mecanum4"), project_name="Mecanum", modules=[*CHASSIS["modules"], "usb"]),
                     dict(DEFAULT_CHASSIS, project_name="Baseline"),
                     with_vofa(dict(DEFAULT_CHASSIS, project_name="DefaultChassis")),
                     with_vofa(dict(DEFAULT_CHASSIS, project_name="Diagnostics"),

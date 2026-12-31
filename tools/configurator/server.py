@@ -81,6 +81,11 @@ def page():
     return FileResponse(HERE / "static/index.html", media_type="text/html")
 
 
+@app.get("/geometry.js")
+def geometry_script():
+    return FileResponse(HERE / "static/geometry.js", media_type="text/javascript")
+
+
 @app.get("/deployment.js")
 def deployment_script():
     return FileResponse(HERE / "static/deployment.js", media_type="text/javascript")
