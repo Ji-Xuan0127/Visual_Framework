@@ -249,8 +249,8 @@ function vofaAvailable(group) {
   return group.source==="heading" ? !!cfg.chassis?.heading : !!cfg[group.source];
 }
 
-function vofaKeys(availableOnly=false) {
-  return manifest.usb_vofa.groups.filter(g=>!availableOnly || vofaAvailable(g))
+function vofaKeys(availableOnly=false, defaultsOnly=false) {
+  return manifest.usb_vofa.groups.filter(g=>(!availableOnly || vofaAvailable(g)) && (!defaultsOnly || !g.optional))
     .flatMap(g=>Object.keys(g.signals));
 }
 
@@ -281,7 +281,8 @@ function renderVofa() {
        <span class="fill"></span>
        ${enabled?`<button class="bare" data-only="${i}">只看这组</button>`:"数据源已关闭"}
        <button data-group="${i}">${all || !enabled?"取消整组":"全选整组"}</button>
-      </div><div class="signal-grid">${inputs}</div></section>`;
+      </div><div class="signal-grid">${inputs}</div>
+      ${group.hint?`<p class="hint">${esc(group.hint)}</p>`:""}</section>`;
   }).join("");
 }
 
@@ -291,7 +292,7 @@ function wireVofa() {
   $("enableVofa").onchange=e=>{
     const on=e.target.checked;
     choose("usb_vofa",on);
-    if (on) cfg.usb_vofa={period_ms:spec.default_period_ms,channels:vofaKeys(true)};
+    if (on) cfg.usb_vofa={period_ms:spec.default_period_ms,channels:vofaKeys(true,true)};
     else delete cfg.usb_vofa;
     $("vofaOptions").open=on;
     renderVofa();change(0);

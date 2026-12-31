@@ -3,6 +3,7 @@
 
 #if APP_USE_USB_VOFA
 #include "drv_serial.h"
+#include "drv_usb.h"
 #include "dvc_vofa.h"
 #include "tsk_background.h"
 #if APP_USE_CHASSIS
@@ -22,6 +23,28 @@ static float relative_degrees(float angle)
     float wrapped = remainderf(angle, 2.0f * pi);
     if (wrapped >= pi) wrapped -= 2.0f * pi;
     return wrapped / (pi / 180.0f);
+}
+#endif
+
+#if APP_USE_CHASSIS
+/* 只读本拍状态，便于区分遥控掉线、传感器离线和等待拨动 SWA。
+ * 不参与解锁判断，多个条件同时不满足时显示第一个。 */
+static unsigned drive_state(const task_status_t *status, const chassis_status_t *drive,
+                            uint32_t now_ms)
+{
+    if (!status->serial_ready) return 1;
+    if (!status->remote_online) return 2;
+    if (chassis_config.heading && !status->heading_online) return 3;
+    if (!status->can_ready) return 4;
+    for (unsigned i = 0; i < CHASSIS_WHEELS; ++i) {
+        motor_axis_t axis = chassis_config.wheels[i].axis;
+        can_stats_t stats;
+        if (!can_get_stats(motor_configs[axis].bus, &stats) || stats.bus_off) return 4;
+        if (!motor_online(axis, now_ms)) return 5 + i;
+    }
+    if (!status->controller.enabled) return 9;
+    if (!drive->armed) return 10;
+    return drive->running ? 0 : 11;
 }
 #endif
 
@@ -48,6 +71,8 @@ static float sample(vofa_signal_t signal, uint32_t now_ms)
     case VOFA_SIG_SWC:     return rc->swc;
     case VOFA_SIG_SWD:     return rc->swd;
 #if APP_USE_CHASSIS
+    case VOFA_SIG_DRIVE_STATE: return (float)drive_state(status, drive, now_ms);
+    case VOFA_SIG_MISSED_TICKS: return (float)status->missed_ticks;
     case VOFA_SIG_VX:    return v->vx_m_s;
     case VOFA_SIG_VY:    return v->vy_m_s;
     case VOFA_SIG_W:     return v->w_rad_s;
@@ -84,11 +109,18 @@ static float sample(vofa_signal_t signal, uint32_t now_ms)
 
 void usb_vofa_tick(uint32_t ticks_1ms, uint32_t now_ms)
 {
-    static uint32_t last_tick;
+    static uint32_t last_tick, last_missed;
+    /* 主循环刚发生漏拍时，留出完整的采样间隔给遥控接收和电机控制。 */
+    uint32_t missed = Task_Status()->missed_ticks;
+    if (missed != last_missed) {
+        last_missed = missed;
+        last_tick = ticks_1ms;
+        return;
+    }
     if (ticks_1ms - last_tick < APP_VOFA_PERIOD_MS) return;
     last_tick = ticks_1ms;
-    /* 独占 USB 的二进制输出，忽略输入，防止状态查询文本混入波形。 */
-    serial_discard_rx(SERIAL_USB);
+    /* 断线或上一帧未发完时，直接跳过采样、浮点运算和编码。 */
+    if (!USB_TxReady()) return;
     float values[APP_VOFA_COUNT];
     for (unsigned i = 0; i < APP_VOFA_COUNT; ++i) {
         float value = sample(usb_vofa_channels[i], now_ms);

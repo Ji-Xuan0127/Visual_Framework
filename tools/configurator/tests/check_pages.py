@@ -12,6 +12,8 @@ from validation import MANIFEST
 cases = [gen.read_config(gen.ROOT / gen.CONFIG), MINIMAL, MULTI, CHASSIS, direct_drive(), mixed_drive(),
          DEFAULT_CHASSIS, dict(DEFAULT_CHASSIS, remote={"swa": 8}),
          with_vofa(DEFAULT_CHASSIS), with_vofa(CHASSIS, ["wheel_3","vx","left_y"], 20),
+         with_vofa(DEFAULT_CHASSIS, ["missed_ticks","drive_state","swa"]),
+         with_vofa(dict(MINIMAL, modules=["remote"]), ["drive_state"]),
          with_vofa(direct_drive(), ["vy","wheel_1"]), with_vofa(dict(MINIMAL, modules=["remote"]), ["swa"]),
          with_vofa(DEFAULT_CHASSIS, []), with_vofa(PURE, ["vx"]), with_vofa(DEFAULT_CHASSIS, ["vx","vx"]),
          with_vofa(DEFAULT_CHASSIS, ["vx"], 0), with_vofa(direct_drive(), ["gyro_z"]),
@@ -74,7 +76,8 @@ assert($("vofaSummary").textContent.includes("50 Hz") && $("vofaGroups").innerHT
 click({signals:"clear"});
 assert(!api.validate(cfg).ok);
 click({signals:"all"});
-assert(api.validate(cfg).ok && cfg.usb_vofa.channels.length===22);
+assert(api.validate(cfg).ok && cfg.usb_vofa.channels.length===24);
+assert.deepEqual(cfg.usb_vofa.channels.slice(-2),["drive_state","missed_ticks"]);
 toggle(false);
 assert(!cfg.usb_vofa && !cfg.modules.includes("usb_vofa") && api.validate(cfg).ok);
 process.stdout.write(JSON.stringify(cases.map(item=>{

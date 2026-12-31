@@ -15,6 +15,19 @@ void USB_Init(USB_Callback callback)
     USB0_Manage_Object.Callback_Function = callback;
 }
 
+bool USB_TxReady(void)
+{
+    if (!NVIC_GetEnableIRQ(OTG_HS_IRQn) || hUsbDeviceHS.dev_state != USBD_STATE_CONFIGURED)
+        return false;
+    /* 断开或重新枚举会更换 CDC 实例。只屏蔽 USB 中断读取状态，
+     * UART、DMA、CAN 和控制节拍在此期间仍能响应。 */
+    NVIC_DisableIRQ(OTG_HS_IRQn);
+    const USBD_CDC_HandleTypeDef *cdc = hUsbDeviceHS.pClassData;
+    bool ready = hUsbDeviceHS.dev_state == USBD_STATE_CONFIGURED && cdc && !cdc->TxState;
+    NVIC_EnableIRQ(OTG_HS_IRQn);
+    return ready;
+}
+
 uint8_t USB_Transmit_Data(const uint8_t *data, uint16_t length)
 {
     return CDC_Transmit_HS((uint8_t *)data, length);
@@ -23,9 +36,10 @@ uint8_t USB_Transmit_Data(const uint8_t *data, uint16_t length)
 /* 保留旧版 CDC 接收入口，独立库模式下不依赖 Serial 队列。 */
 void serial_usb_rx_isr(const uint8_t *data, uint32_t len)
 {
-#if APP_USE_USB
+#if APP_USE_USB && !APP_USE_USB_VOFA
     serial_rx_isr(SERIAL_USB, data, len);
 #else
+    /* VOFA 只输出波形，不把主机输入复制到随后丢弃的串口队列。 */
     (void)data;
     (void)len;
 #endif

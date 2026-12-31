@@ -70,6 +70,10 @@ void Task_Init(void)
     timestamp_init();
     /* TIM5 与读取时间戳的 CAN、DMA 中断同优先级，避免清 UIF 到进位间被抢占。 */
     HAL_NVIC_SetPriority(TIM5_IRQn, 0, 0);
+#if APP_USE_USB_VOFA
+    /* UART5/7、DMA 和 CAN 为 0，TIM7 为 5。USB 调试传输允许被它们抢占。 */
+    HAL_NVIC_SetPriority(OTG_HS_IRQn, 6, 0);
+#endif
 #if TASK_ENABLE_10US
     start_timer(&htim4);
 #endif

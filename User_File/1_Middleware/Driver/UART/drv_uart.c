@@ -76,15 +76,23 @@ bool UART_Init(UART_HandleTypeDef *uart, UART_Callback callback)
     return UART_Reinit(uart);
 }
 
-void UART_Poll(void)
+bool UART_Poll(void)
 {
+    bool ready = true;
     for (unsigned i = 0; i < SERIAL_USB; ++i) {
         UART_HandleTypeDef *uart = ports[i].object->UART_Handler;
         if (uart && uart->RxState == HAL_UART_STATE_READY &&
             uart->hdmarx->State != HAL_DMA_STATE_ABORT) {
             (void)UART_Reinit(uart);
         }
+        /* 只统计托管的物理串口。USB 未枚举或发送忙都不影响遥控就绪状态。 */
+        if ((APP_SERIAL_MASK & (1u << i)) &&
+            (!uart || uart->RxState != HAL_UART_STATE_BUSY_RX ||
+             uart->hdmarx->State != HAL_DMA_STATE_BUSY)) {
+            ready = false;
+        }
     }
+    return ready;
 }
 
 static void publish(serial_port_t i, const uint8_t *data, uint16_t length)

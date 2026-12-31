@@ -582,8 +582,13 @@ class Export(unittest.TestCase):
 
     @unittest.skipUnless(HOST, "加 --host 从 DMA 接收中断到四轮 CAN 合帧验证 Pure 集成")
     def test_host_pure_drive(self):
-        for cfg in (CHASSIS, with_vofa(dict(DEFAULT_CHASSIS, project_name="DefaultChassis"))):
-            self.run_pure_hal(dict(cfg, modules=[*cfg["modules"], "pure", "bmi088", "w25q64", "usb"]))
+        # 默认底盘使用同一组输入验证 USB 关闭、VOFA 原车 22 路和额外诊断两路。
+        for cfg in (dict(CHASSIS, modules=[*CHASSIS["modules"], "usb"]),
+                    dict(DEFAULT_CHASSIS, project_name="Baseline"),
+                    with_vofa(dict(DEFAULT_CHASSIS, project_name="DefaultChassis")),
+                    with_vofa(dict(DEFAULT_CHASSIS, project_name="Diagnostics"),
+                              VOFA_KEYS + ["drive_state","missed_ticks"])):
+            self.run_pure_hal(dict(cfg, modules=[*cfg["modules"], "pure", "bmi088", "w25q64"]))
 
     @unittest.skipUnless(HOST, "加 --host 模拟底盘主循环")
     def test_host_chassis(self):

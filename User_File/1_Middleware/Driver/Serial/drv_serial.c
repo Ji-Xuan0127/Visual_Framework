@@ -92,9 +92,9 @@ bool serial_init(void)
     return ok;
 }
 
-void serial_poll(void)
+bool serial_poll(void)
 {
-    UART_Poll();
+    return UART_Poll();
 }
 
 bool serial_write(serial_port_t port, const uint8_t *data, size_t len)

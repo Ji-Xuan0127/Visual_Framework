@@ -31,7 +31,7 @@ python tools/configurator/generator.py generate tools/configurator/examples/RC_C
 2. 点击 **只看这组** 或逐项勾选。页面按原车顺序从 CH0 连续编号。例如只选四轮，CH0～CH3 对应轮 1～4。再勾选 X、Y，CH0、CH1 对应 X、Y，四轮移到 CH2～CH5。
 3. 生成、编译并烧录后，用数据线连接板载 USB，在 VOFA+ 选择对应的虚拟串口和 **JustFloat**。更改信号或周期需要重新生成、编译和烧录。旧工程首次使用请完整导出到新目录，再迁移手写任务。
 
-全选时与 `RC_Chassis_11.2` 的 `Vofa_Send_Data()` 顺序一致。
+默认 22 路与 `RC_Chassis_11.2` 的 `Vofa_Send_Data()` 顺序一致。另选「底盘诊断」可观察解锁条件和主循环漏拍，单独勾选时按页面显示的通道号读取。
 
 | 通道 | 信号 | 单位 |
 | --- | --- | --- |
@@ -40,6 +40,11 @@ python tools/configurator/generator.py generate tools/configurator/examples/RC_C
 | CH14～17 | 轮 1～4 的电机输出轴实测角速度 | rad/s |
 | CH18～19 | 相对上电零位的当前航向、目标航向 | ° |
 | CH20～21 | 航向外环角速度给定、陀螺仪 Z 轴角速度 | rad/s |
+| CH22～23（可选） | 底盘状态码、累计漏拍数 | 见下文、次 |
+
+状态码按当前条件显示。0 表示运行，1 表示串口接收未就绪，2 表示遥控离线，3 表示航向离线，4 表示 CAN 未就绪或 Bus-Off，5～8 表示轮 1～4 中对应的轮子离线，9 表示 SWA 关闭，10 表示尚未解锁，11 表示等待电机使能。排查时请先架空车轮并关闭 SWA。确认状态为 9 后再回中、切换 SWA。恢复通信不会代替手动解锁。
+
+启用 VOFA 后，USB 中断优先级低于 UART、DMA、CAN 和 TIM7。主循环漏拍后暂停一个采样周期，累计漏拍数只在后续成功发送的波形中更新。升级旧工程请完整导出到新目录，增量更新会保留旧驱动和手写任务。
 
 航向组需要启用 HWT101CT。电机离线时对应轮速显示 0。波形输出期间暂停 USB 的 `?` 文本查询，USB 忙时跳过本帧。采样逻辑在 [tsk_usb_vofa.c](User_File/4_Task/tsk_usb_vofa.c)，通道表由配置器写入 `User_File/3_Generated/app_generated.c`。
 

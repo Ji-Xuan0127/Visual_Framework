@@ -15,9 +15,15 @@ bool remote_read(const remote_config_t *cfg, const sbus_t *sbus, uint32_t now_ms
         return false;
     }
     *out = (remote_control_t){0};
-    if (!cfg || !sbus_online(sbus, now_ms) || now_ms - sbus->last_good_ms >= cfg->timeout_ms ||
+    if (!cfg || !sbus || !cfg->swa || cfg->swa > 16 ||
         !cfg->dead_zone || cfg->dead_zone >= cfg->stick_range ||
         !isfinite(cfg->angle_scale) || cfg->angle_scale < 1.0f) {
+        return false;
+    }
+    /* 通道缓存只由有效帧更新。离线时只保留 SWA 刻度供观察，
+     * 不计算使能、释放或运动指令，避免把掉线当成一次拨动。 */
+    out->swa = sbus->channels[cfg->swa - 1];
+    if (!sbus_online(sbus, now_ms) || now_ms - sbus->last_good_ms >= cfg->timeout_ms) {
         return false;
     }
     const uint8_t channels[] = {cfg->right_x, cfg->left_y, cfg->right_y, cfg->left_x,
@@ -37,7 +43,6 @@ bool remote_read(const remote_config_t *cfg, const sbus_t *sbus, uint32_t now_ms
     out->left_x = ch[cfg->left_x - 1];
     out->vra = ch[cfg->vra - 1];
     out->vrb = ch[cfg->vrb - 1];
-    out->swa = ch[cfg->swa - 1];
     out->swb = ch[cfg->swb - 1];
     out->swc = ch[cfg->swc - 1];
     out->swd = ch[cfg->swd - 1];

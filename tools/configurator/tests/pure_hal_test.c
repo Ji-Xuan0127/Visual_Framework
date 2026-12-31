@@ -22,6 +22,9 @@ IWDG_HandleTypeDef hiwdg1;
 static unsigned timer_count, init, loops, exti, feeds, ticks[5];
 static unsigned startup_beeps;
 static uint32_t hal_tick;
+#if APP_USE_USB_VOFA
+static uint32_t usb_priority;
+#endif
 
 void test_board(void);
 void test_bus(void);
@@ -41,6 +44,12 @@ void HAL_Delay(uint32_t ms)
 }
 void HAL_NVIC_SetPriority(IRQn_Type irq, uint32_t priority, uint32_t sub)
 {
+#if APP_USE_USB_VOFA
+    if (irq == OTG_HS_IRQn) {
+        usb_priority = priority;
+        return;
+    }
+#endif
     assert(irq == TIM5_IRQn && !priority && !sub);
 }
 HAL_StatusTypeDef HAL_TIM_Base_Start_IT(TIM_HandleTypeDef *timer)
@@ -86,7 +95,12 @@ static void scheduler(void)
     assert(htim3.Instance->CCR4 == 0 && htim12.Instance->CCR2 == 0);
 #if APP_USE_BACKGROUND
     const task_status_t *status = Task_Status();
-    assert(status->serial_ready && status->can_ready && status->flash_ready);
+    assert(status->can_ready && status->flash_ready);
+#if APP_USE_USB_VOFA && APP_VOFA_COUNT == 24
+    assert(!status->serial_ready); /* 诊断组注入了一次启动失败 */
+#else
+    assert(status->serial_ready);
+#endif
     assert(status->imu_ready && status->imu_dma && !status->imu_valid);
 #else
     assert(!ADC1_Manage_Object.ADC_Handler && !OSPI2_Manage_Object.OSPI_Handler);
@@ -103,6 +117,10 @@ static void scheduler(void)
     assert(feeds == !APP_USE_BACKGROUND);
     Task_Loop();
     assert(loops == 1 && feeds == 1);
+#if APP_USE_USB_VOFA
+    assert(usb_priority > 5 && usb_priority < (1u << __NVIC_PRIO_BITS));
+    assert(Task_Status()->serial_ready);
+#endif
     TIM5->CNT = 3599999999u;
     assert(timestamp_us() == 3599999999ULL);
     TIM5->CNT = 23;

@@ -36,7 +36,7 @@ void bsp_power_init(bool a, bool b, bool c)
 bool board_key_pressed(void) { return false; }
 bool board_battery_read(float *v) { *v = 24; return true; }
 bool serial_init(void) { return true; }
-void serial_poll(void) {}
+bool serial_poll(void) { return true; }
 uint32_t serial_rx_dropped(serial_port_t port) { return dropped[port]; }
 void serial_discard_rx(serial_port_t port) { length[port] = 0; }
 
@@ -314,6 +314,7 @@ static void test_remote(void)
     assert(remote_read(&custom, &s, now+24, &rc) && rc.enabled && rc.x < 0);
     NEAR(rc.heading_rad, 0.5f);
     assert(!remote_read(&custom, &s, now+25, &rc) && !rc.enabled && rc.x == 0);
+    assert(rc.swa == channels[15] && !rc.released);
     NEAR(rc.heading_rad, 0.0f);
     custom.swa = 0;
     assert(!remote_read(&custom, &s, now, &rc));
@@ -356,6 +357,7 @@ int main(void)
 #endif
     Task_BackgroundInit();
     poll_ms(1);
+    assert(Task_Status()->controller.swa == 0 && !Task_Status()->controller.released);
     remote_frame(true, 0, 0);
     poll_ms(1);
     check_stop();
@@ -390,11 +392,15 @@ int main(void)
     poll_ms(1);
     check_stop();
     assert(!Task_Status()->remote_online);
+    assert(Task_Status()->controller.swa == 1807 && !Task_Status()->controller.enabled);
+    assert(!Task_Status()->controller.released && Task_Status()->controller.y == 0);
     run();
     for (unsigned i=1; i<100; ++i) poll_ms(1);
     assert(chassis_status()->running);
     poll_ms(1);
     check_stop();
+    assert(Task_Status()->controller.swa == 1807 && !Task_Status()->controller.enabled);
+    assert(!Task_Status()->controller.released && Task_Status()->controller.y == 0);
     remote_frame(true, 0, 0);
     poll_ms(1);
     check_stop();

@@ -165,6 +165,14 @@ HAL_StatusTypeDef HAL_UART_AbortReceive(UART_HandleTypeDef *h)
 HAL_StatusTypeDef HAL_UARTEx_ReceiveToIdle_DMA(UART_HandleTypeDef *h, uint8_t *data, uint16_t len)
 {
     assert(h->RxState == HAL_UART_STATE_READY && len == UART_BUFFER_SIZE);
+#if APP_USE_USB_VOFA && APP_VOFA_COUNT == 24
+    /* 启动时第一次挂接失败，随后 HAL 恢复。上层不能永久缓存首次失败。 */
+    static bool failed_once;
+    if (h == &huart5 && !failed_once) {
+        failed_once = true;
+        return HAL_ERROR;
+    }
+#endif
     h->pRxBuffPtr = data;
     h->RxState = HAL_UART_STATE_BUSY_RX;
     h->hdmarx->State = HAL_DMA_STATE_BUSY;
@@ -373,6 +381,8 @@ void test_drive_bus(void)
     hUsbDeviceHS.pClassData = &cdc;
     hUsbDeviceHS.dev_state = USBD_STATE_CONFIGURED;
     serial_usb_rx_isr((const uint8_t *)"?", 1);
+    uint8_t ignored;
+    assert(!serial_read(SERIAL_USB, &ignored, 1));
 #endif
     memset(payload, 0, sizeof payload);
     const uint8_t stop[8] = {0};
@@ -398,8 +408,8 @@ void test_drive_bus(void)
         for (unsigned j = 1; j < 4; ++j) assert(!memcmp(wheel_frame, wheel_frame + 2*j, 2));
 #if APP_USE_USB_VOFA
         if (i == 0) {
-            assert(usb_frames == 1 && usb_bytes == 92);
-            float f[22];
+            assert(usb_frames == 1 && usb_bytes == (APP_VOFA_COUNT + 1) * sizeof(float));
+            float f[APP_VOFA_COUNT];
             memcpy(f, usb_tx, sizeof f);
             assert(!memcmp(usb_tx + sizeof f, (uint8_t[]){0,0,0x80,0x7f}, 4));
             const float rc[] = {0,1025,1140,1027,250,300,1807,2047,0,0};
@@ -407,6 +417,9 @@ void test_drive_bus(void)
             assert(f[10]==0 && f[11]==0 && f[12]==s->command.w_rad_s && f[13]==0);
             for (unsigned j=14; j<19; ++j) assert(f[j]==0);
             assert(fabsf(f[19]-124.0f/4.3139f)<0.0001f && f[20]==s->heading.reference_rad_s && f[21]==0);
+#if APP_VOFA_COUNT == 24
+            assert(f[22] == 0 && f[23] == 0);
+#endif
             cdc.TxState=1;
         } else if (i == 5) {
             float right_x;
@@ -417,7 +430,9 @@ void test_drive_bus(void)
 #endif
     }
     unsigned before = sent;
-    drive_tick(true, 124, false, 0x08); /* SBUS failsafe */
+    drive_tick(false, 124, false, 0x08); /* 失控帧里的低档不能覆盖最后有效高档 */
+    assert(Task_Status()->controller.swa == 1807 && !Task_Status()->controller.enabled);
+    assert(!Task_Status()->controller.released && !Task_Status()->remote_online);
     assert(!s->armed && sent > before && !memcmp(wheel_frame, stop, 8));
     drive_tick(true, 0, false, 0);
     assert(!s->armed);
@@ -447,6 +462,47 @@ void test_drive_bus(void)
     }
     assert(fabsf(f[18] - 45) < 0.0001f && f[19] == 0);
     assert(fabsf(f[21] - 34.90658504f / 128) < 0.0001f);
+
+    /* 电脑未连接、已连接但不读、临时禁用 USB IRQ、重新枚举。每段跨过
+     * 遥控、航向和电机超时时间，检查每一拍都有非零的四轮电流帧。 */
+    for (unsigned phase = 0; phase < 4; ++phase) {
+        hUsbDeviceHS.dev_state = phase ? USBD_STATE_CONFIGURED : USBD_STATE_DEFAULT;
+        hUsbDeviceHS.pClassData = phase ? &cdc : NULL;
+        cdc.TxState = phase == 1;
+        test_usb_irq = phase != 2;
+        previous_frames = usb_frames;
+        for (unsigned i = 0; i < 150; ++i) {
+            before = sent;
+            serial_usb_rx_isr((const uint8_t *)"?", 1);
+            drive_tick(true, 0, i % 2, 0);
+            assert(s->running && Task_Status()->remote_online && Task_Status()->heading_online);
+            assert(sent == before + 1 && memcmp(wheel_frame, stop, 8));
+            assert(test_usb_irq == (phase != 2));
+        }
+        assert(usb_frames == previous_frames + (phase == 3 ? 150 / APP_VOFA_PERIOD_MS : 0));
+    }
+    /* 丢拍时只追上控制，不发送当前波形，也不在下一拍补发。 */
+    previous_frames = usb_frames;
+    for (unsigned i = 0; i < APP_VOFA_PERIOD_MS; ++i)
+        HAL_TIM_PeriodElapsedCallback(&htim7);
+    TIM5->CNT += 1000 * APP_VOFA_PERIOD_MS;
+    Task_Loop();
+    drive_tick(true, 0, false, 0);
+    assert(usb_frames == previous_frames && s->running);
+    drive_tick(true, 0, false, 0x08);
+    assert(!s->armed && !memcmp(wheel_frame, stop, 8));
+#if APP_VOFA_COUNT == 24
+    for (unsigned i = 0; i < APP_VOFA_PERIOD_MS; ++i) drive_tick(true, 0, false, 0x08);
+    float diag[2];
+    memcpy(diag, usb_tx + sizeof f, sizeof diag);
+    assert(diag[0] == 2 && diag[1] == APP_VOFA_PERIOD_MS - 1);
+    float swa;
+    memcpy(&swa, usb_tx + 6 * sizeof(float), sizeof swa);
+    assert(swa == 1807);
+    for (unsigned i = 0; i < APP_VOFA_PERIOD_MS; ++i) drive_tick(true, 0, false, 0);
+    memcpy(diag, usb_tx + sizeof f, sizeof diag);
+    assert(diag[0] == 10 && !s->armed); /* 恢复后仍需重新拨动 SWA */
+#endif
 #endif
 }
 #endif

@@ -101,7 +101,11 @@ static void receive_remote(uint32_t now)
     if (dropped != last_dropped || now - last_control_ms >= timeout) {
         /* 发生积压时丢掉旧遥控帧，等下一帧重新同步。 */
         last_dropped = dropped;
-        status.remote = (sbus_t){0};
+        /* 丢弃残帧，保留上次有效帧的通道和时间戳，供离线诊断。 */
+        status.remote.valid = false;
+        status.remote.used = 0;
+        status.remote.failsafe = false;
+        status.remote.frame_lost = false;
         serial_discard_rx(SERIAL_UART5);
     }
     if (now - status.remote.last_good_ms >= timeout) {
@@ -138,8 +142,8 @@ static void receive_remote(uint32_t now)
     }
 #if APP_USE_REMOTE
     if (!status.remote.valid) {
-        status.remote_online = false;
-        status.controller = (remote_control_t){0};
+        /* 与 1 ms 控制任务共用同一套失联处理，保留 SWA 读数。 */
+        status.remote_online = remote_read(&remote_config, &status.remote, now, &status.controller);
     }
 #else
     status.remote_online = sbus_online(&status.remote, now);
@@ -320,7 +324,8 @@ static void run_periodic(uint32_t ticks_1ms, uint32_t now)
 void Task_BackgroundPoll(uint32_t ticks_1ms)
 {
 #if APP_USE_SERIAL
-    serial_poll();
+    /* 首次挂接 DMA 可能失败，恢复后必须刷新状态。解锁仍由有效遥控帧和 SWA 决定。 */
+    status.serial_ready = serial_poll();
 #endif
 #if APP_USE_CAN
     receive_can();
