@@ -8,7 +8,7 @@ const axisOrder={Z:[0,1,2],Y:[2,0,1],X:[1,2,0]};
 const units={mm:1,m:1000,inch:25.4};
 const mean=a=>a.reduce((x,y)=>x+y,0)/a.length;
 const length=(a,b)=>Math.hypot(a.cx-b.cx,a.cy-b.cy);
-const convert=(kind,mm)=>mm/(kind==="adjacent"?Math.SQRT2:2);
+const convert=(kind,mm)=>mm/(kind==="triangle"?Math.sqrt(3):kind==="adjacent"?Math.SQRT2:2);
 
 function parseSTL(buffer) {
   const bytes=ArrayBuffer.isView(buffer)?
@@ -164,58 +164,61 @@ function fitWheel(points,id) {
   return {id,points,box,cx,cy,cz,radius,width:best,height,shape};
 }
 
-function geometry(four) {
-  if (four.length!==4) return null;
-  const cx=mean(four.map(p=>p.cx)), cy=mean(four.map(p=>p.cy));
-  const ordered=four.slice().sort((a,b)=>Math.atan2(a.cy-cy,a.cx-cx)-Math.atan2(b.cy-cy,b.cx-cx));
+function geometry(wheels,count=4) {
+  if (wheels.length!==count) return null;
+  const cx=mean(wheels.map(p=>p.cx)), cy=mean(wheels.map(p=>p.cy));
+  const ordered=wheels.slice().sort((a,b)=>Math.atan2(a.cy-cy,a.cx-cx)-Math.atan2(b.cy-cy,b.cx-cx));
   const distances=ordered.map(p=>length(p,{cx,cy})), distance=mean(distances);
   const deviation=Math.max(...distances.map(v=>Math.abs(v-distance)));
-  const sides=ordered.map((p,i)=>length(p,ordered[(i+1)%4]));
-  const diagonals=[length(ordered[0],ordered[2]),length(ordered[1],ordered[3])];
-  const diagonal=mean(diagonals);
+  const sides=ordered.map((p,i)=>length(p,ordered[(i+1)%count]));
+  const diagonals=count===3?[]:[length(ordered[0],ordered[2]),length(ordered[1],ordered[3])];
+  const diagonal=count===3?distance:mean(diagonals);
   // 长方形到质心也等距，须逐边检查，不能只用平均边长或等半径判别。
   const ratios=sides.map(side=>side/diagonal);
-  const error=diagonal?Math.max(deviation/distance,...ratios.map(v=>Math.abs(v*Math.SQRT2-1)),
+  const ideal=count===3?Math.sqrt(3):Math.SQRT1_2;
+  const error=diagonal?Math.max(deviation/distance,...ratios.map(v=>Math.abs(v/ideal-1)),
     ...diagonals.map(v=>Math.abs(v/diagonal-1))):Infinity;
-  const radius=mean(four.map(p=>p.radius));
-  const spread=Math.max(...four.map(p=>Math.abs(p.radius-radius)/radius));
-  return {cx,cy,ordered,distances,deviation,ratios,error,nonSquare:error>0.05,
-    lowConfidence:spread>0.08 || four.some(p=>p.shape>0.2 || p.width>p.height*0.9),
+  const radius=mean(wheels.map(p=>p.radius));
+  const spread=Math.max(...wheels.map(p=>Math.abs(p.radius-radius)/radius));
+  return {cx,cy,ordered,distances,deviation,ratios,error,nonSquare:count===4 && error>0.05,
+    lowConfidence:spread>0.08 || wheels.some(p=>p.shape>0.2 || p.width>p.height*0.9),
     wheel_radius_mm:radius,wheel_distance_mm:distance};
 }
 
-function detectWheels(parts,box) {
+function detectWheels(parts,box,count=4) {
   const candidates=parts.filter(p=>p.height>0 && p.shape<0.55 && p.width<p.height*1.15 &&
     p.box.lo[2]-box.lo[2]<p.height*0.35).map(p=>({
       p,score:p.shape+(p.box.lo[2]-box.lo[2])/p.height+0.025*box.span/p.height
     })).sort((a,b)=>a.score-b.score).slice(0,18);
   // 限制组合数，避免螺钉、辊子等大量小件导致组合爆炸。
   let best=Infinity, selected=[];
-  for (let a=0;a<candidates.length;a++)
-    for (let b=a+1;b<candidates.length;b++)
-      for (let c=b+1;c<candidates.length;c++)
-        for (let d=c+1;d<candidates.length;d++) {
-          const group=[a,b,c,d].map(i=>candidates[i]), four=group.map(v=>v.p);
-          const spread=key=>{
-            const values=four.map(p=>p[key]);
-            return (Math.max(...values)-Math.min(...values))/Math.max(...values);
-          };
-          if (spread("radius")>0.25 || spread("width")>0.5) continue;
-          const g=geometry(four);
-          if (g.wheel_distance_mm<=g.wheel_radius_mm || !Number.isFinite(g.error)) continue;
-          const score=mean(group.map(v=>v.score))+spread("radius")+g.error+
-            g.deviation/g.wheel_distance_mm;
-          if (score<best) {best=score;selected=four;}
-        }
+  function search(start,group) {
+    if (group.length<count) {
+      for (let i=start;i<=candidates.length-(count-group.length);i++)
+        search(i+1,[...group,candidates[i]]);
+      return;
+    }
+    const wheels=group.map(v=>v.p);
+    const spread=key=>{
+      const values=wheels.map(p=>p[key]);
+      return (Math.max(...values)-Math.min(...values))/Math.max(...values);
+    };
+    if (spread("radius")>0.25 || spread("width")>0.5) return;
+    const g=geometry(wheels,count);
+    if (g.wheel_distance_mm<=g.wheel_radius_mm || !Number.isFinite(g.error)) return;
+    const score=mean(group.map(v=>v.score))+spread("radius")+g.error+g.deviation/g.wheel_distance_mm;
+    if (score<best) {best=score;selected=wheels;}
+  }
+  if (count===3 || count===4) search(0,[]);
   return selected;
 }
 
-function analyze(meshes,unit="mm",up="Z") {
+function analyze(meshes,unit="mm",up="Z",count=4) {
   const axes=axisOrder[up], factor=units[unit];
   const parts=meshes.map((mesh,i)=>fitWheel(mesh.map(p=>axes.map(k=>p[k]*factor)),i));
   const box=bounds(parts.flatMap(p=>[p.box.lo,p.box.hi]));
-  const selected=detectWheels(parts,box);
-  return {unit,parts,box,selected,manual:parts.length<4,geometry:geometry(selected)};
+  const selected=detectWheels(parts,box,count);
+  return {unit,parts,box,selected,manual:parts.length<count,geometry:geometry(selected,count)};
 }
 
 function checkGeometry(g,spec) {
@@ -317,7 +320,9 @@ function draw(canvas,model,selected,g,axis,marks,manual,front) {
   return view;
 }
 
-function open(spec,speed,apply) {
+function open(spec,speed,apply,chassis={}) {
+  const triangle=chassis.layout==="omni3", count=triangle?3:4;
+  const square=!triangle && (chassis.mount_angle_rad??Math.PI/4)===Math.PI/4;
   const $=id=>document.getElementById("stl"+id);
   const dialog=$("Dialog"), file=$("File"), unit=$("Unit"), up=$("Up"), manual=$("Manual");
   const spacing=$("Spacing"), diameter=$("Diameter"), list=$("Parts");
@@ -326,20 +331,23 @@ function open(spec,speed,apply) {
   unit.value="mm";
   up.value="Z";
   $("Front").checked=false;
-  $("Kind").value="diagonal";
+  $("Kind").innerHTML=triangle?'<option value="triangle">等边三角形边长</option>':
+    '<option value="diagonal">对角轮心距</option>'+(square?'<option value="adjacent">相邻轮心距</option>':"");
   $("Workspace").hidden=true;
   $("Error").textContent="";
   $("Apply").disabled=true;
 
   function refresh() {
-    const warnings=[], g=manual.checked?null:geometry([...selected]);
+    const warnings=[], g=manual.checked?null:geometry([...selected],count);
     if (model.box.span<5 && unit.value==="mm") warnings.push("整体跨度小于 5 mm，可能按米导出，请尝试 m。");
     if (manual.checked) {
-      warnings.push(model.parts.length===1?"模型为单一连通体，请量测轮心距和外径。":"手动量测无法校验四轮对称性，请核对 π/4 正方形布局。");
+      warnings.push(model.parts.length===1?"模型为单一连通体，请量测轮心距和外径。":"手动量测无法校验对称性，请核对轮位和安装角。");
     } else if (!g) {
-      warnings.push("请选择四个轮子。若轮子与车架相连或辊子分散，请改用手动量测。");
+      warnings.push("请选择 "+count+" 个轮子。若轮子与车架相连或辊子分散，请改用手动量测。");
     } else {
-      if (g.nonSquare) warnings.push("轮心明显偏离正方形，当前固件假设 π/4 对称四轮全向布局，请先复核逆解。");
+      if (triangle && g.error>0.05) warnings.push("轮心明显偏离等边三角形，请复核布局。");
+      if (square && g.nonSquare) warnings.push("轮心明显偏离正方形，请核对轮 1 滚动角。回填不会更改安装角。");
+      if (!triangle && !square) warnings.push("仅回填平均力臂与半径，请核对矩形轮距、轴距和当前滚动角。");
       if (g.lowConfidence) warnings.push("轮廓或尺寸差异较大，识别置信度低，请重新选择零件或手动量测。");
     }
     $("Warning").textContent=warnings.join(" ");
@@ -354,23 +362,31 @@ function open(spec,speed,apply) {
     const d=measurement?.wheel_distance_mm,r=measurement?.wheel_radius_mm;
     const show=v=>Number.isFinite(v)?fmt(v):"—";
     $("Values").textContent="轮心到中心 L　"+show(d)+" mm　·　轮半径 r　"+show(r)+" mm";
-    $("Symmetry").textContent=g?"最大偏差 "+fmt(g.deviation)+" mm　·　边长 / 平均对角线 "+
-      (g.ratios.every(Number.isFinite)?g.ratios.map(fmt).join(" / "):"无效")+"（理想 0.707）":"对称度未测";
+    $("Symmetry").textContent=g?"最大偏差 "+fmt(g.deviation)+" mm　·　"+(triangle?"边长 / 力臂 ":"边长 / 平均对角线 ")+
+      (g.ratios.every(Number.isFinite)?g.ratios.map(fmt).join(" / "):"无效")+(triangle?"（理想 1.732）":"（理想 0.707）"):"对称度未测";
     const limit=spec.wheel_max_rad_s;
-    $("Speed").textContent=!Number.isFinite(speed) || speed<limit.min || speed>limit.max?
-      "轮速上限无效，无法估算理论速度。":values?
-      "按 "+speed+" rad/s 估算纯 X / Y 平移 "+fmt(speed*r*Math.SQRT2/1000)+" m/s，原地旋转 "+
-      fmt(speed*r/d)+" rad/s。未计其他限幅，不覆盖速度设置。":"";
+    $("Speed").textContent="";
+    if (!Number.isFinite(speed) || speed<limit.min || speed>limit.max) {
+      $("Speed").textContent="轮速上限无效，无法估算理论速度。";
+    } else if (values) {
+      // 与新版轮位预览共用投影矩阵，三轮和非 π/4 布局的 X、Y 上限可不同。
+      try {
+        const rows=ChassisGeometry.wheelRows({...chassis,...values});
+        const max=j=>fmt(speed*r/Math.max(...rows.map(row=>Math.abs(row[j])))/(j===2?1:1000));
+        $("Speed").textContent="按 "+speed+" rad/s 估算 X / Y 平移 "+max(0)+" / "+max(1)+
+          " m/s，原地旋转 "+max(2)+" rad/s。未计其他限幅，不覆盖速度设置。";
+      } catch (err) { $("Speed").textContent="请复核安装角，无法估算理论速度。"; }
+    }
   }
 
   function redraw() {
-    const active=manual.checked?new Set():selected, g=geometry([...active]);
+    const active=manual.checked?new Set():selected, g=geometry([...active],count);
     $("TopHint").textContent=manual.checked?"俯视 · 依次点击两个轮心":"俯视 · 点击零件选轮，绿色为已选";
     $("SideHint").textContent=($("Front").checked?"主视":"侧视")+
       (manual.checked?" · 沿轮径取两点，橙线为底面":" · 绿色为估算外径，橙线为底面");
     $("Measure").hidden=!manual.checked;
     $("Select").hidden=manual.checked;
-    $("Count").textContent="已选 "+selected.size+" / 4";
+    $("Count").textContent="已选 "+selected.size+" / "+count;
     for (const input of list.querySelectorAll("input"))
       input.checked=selected.has(model.parts[Number(input.value)]);
     for (const axis of [1,2]) {
@@ -437,7 +453,7 @@ function open(spec,speed,apply) {
   function rebuild(event) {
     if (!meshes) return;
     const scaleOnly=event?.target===unit;
-    model=analyze(meshes,unit.value,up.value);
+    model=analyze(meshes,unit.value,up.value,count);
     model.outlines=[];
     const axes=axisOrder[up.value], coords=parsed.coords;
     for (let i=0;i<parsed.count;i+=Math.ceil(parsed.count/12000)) {

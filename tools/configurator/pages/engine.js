@@ -3,6 +3,7 @@
 "use strict";
 
 function createPages(manifest) {
+  const geometry = typeof module==="undefined" ? ChassisGeometry : require("../static/geometry.js");
   const {modules, drivers, fields, rules} = manifest;
   const own = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
   const obj = x => x !== null && typeof x === "object" && !Array.isArray(x);
@@ -100,7 +101,15 @@ function createPages(manifest) {
     const spec=manifest.deployment[key], values={};
     const legacy=key==="remote"?manifest.deployment.legacy_remote:{};
     const fields={...spec,...legacy};
-    if (!obj(raw) || Object.keys(raw).some(k=>!own(fields,k) && !(key==="chassis" && ["wheels","profile"].includes(k))))
+    if (!obj(raw)) fail("请检查配置字段");
+    const layout=own(raw,"layout")?raw.layout:"omni4";
+    const {layouts,wheel_geometry}=manifest.deployment;
+    if (key==="chassis" && own(raw,"layout")) {
+      if (typeof layout!=="string" || !own(layouts,layout)) fail("未知底盘布局");
+      values.layout=layout;
+      Object.assign(fields, layouts[layout].fields);
+    }
+    if (Object.keys(raw).some(k=>!own(fields,k) && !(key==="chassis" && ["wheels","profile","layout"].includes(k))))
       fail("请检查配置字段");
     if (key==="chassis" && own(raw,"profile")) {
       if (!["default","custom"].includes(raw.profile)) fail("底盘模式须为 default 或 custom");
@@ -118,7 +127,7 @@ function createPages(manifest) {
       } else if (!Number.isFinite(v) || v<f.min || v>f.max || (f.type==="integer" && !Number.isInteger(v))) {
         fail(f.label+" 应为 "+f.min+" 至 "+f.max+" 的"+(f.type==="integer"?"整数":"数值"));
       }
-      if (own(spec,k)) values[k]=v;
+      if (!own(legacy,k)) values[k]=v;
     }
     if (key==="remote") {
       const channels=Object.keys(spec).filter(k=>spec[k].type==="channel").map(k=>values[k]);
@@ -126,19 +135,33 @@ function createPages(manifest) {
       if (values.dead_zone>=values.stick_range) fail("死区必须小于摇杆单侧量程");
       return values;
     }
-    if (!Array.isArray(raw.wheels) || raw.wheels.length!==4) fail("需要按原轮序绑定四台速度模式电机");
+    const count=layouts[layout].count;
+    if (!Array.isArray(raw.wheels) || ![3,4].includes(raw.wheels.length) || (count && raw.wheels.length!==count))
+      fail("当前布局需要绑定 "+(count || "3 或 4")+" 台速度模式电机");
+    if (values.profile==="default" && (layout!=="omni4" || (values.mount_angle_rad??Math.PI/4)!==Math.PI/4))
+      fail("原车控制仅支持 π/4 四轮全向，其他布局请使用 profile=custom");
+    const extra=layout==="custom"?wheel_geometry:{};
     const seen=new Set();
     values.wheels=raw.wheels.map((wheel,i)=>{
       const label="轮 "+(i+1);
-      if (!obj(wheel) || Object.keys(wheel).some(k=>!["axis","direction"].includes(k))) fail(label+" 配置无效");
+      if (!obj(wheel) || Object.keys(wheel).some(k=>!["axis","direction"].includes(k) && !own(extra,k))) fail(label+" 配置无效");
       const {axis,direction=1}=wheel, motor=motors.find(m=>m.name===axis);
       if (!motor) fail(label+" 未绑定有效电机");
       if (seen.has(axis)) fail(label+" 重复绑定 "+axis);
       if (!manifest.deployment.velocity_modes.includes(motor.mode)) fail(label+" 的 "+axis+" 需要速度模式");
       if (![1,-1].includes(direction)) fail(label+" 方向须为 +1 或 -1");
       seen.add(axis);
-      return {axis,direction};
+      const binding={axis,direction};
+      for (const [name,f] of Object.entries(extra)) {
+        if (name==="radius_mm" && !own(wheel,name)) continue;
+        const v=own(wheel,name)?wheel[name]:f.default;
+        if (!Number.isFinite(v) || v<f.min || v>f.max)
+          fail(label+" "+f.label+" 应为 "+f.min+" 至 "+f.max+" 的数值");
+        binding[name]=v;
+      }
+      return binding;
     });
+    geometry.wheelRows(values);
     return values;
   }
 
@@ -232,7 +255,8 @@ function createPages(manifest) {
           errors.push("请至少选择一个 VOFA 信号");
         else {
           const channels=spec.groups.filter(g=>g.source==="heading"?setup.chassis?.heading:setup[g.source])
-            .flatMap(g=>Object.keys(g.signals)).filter(k=>selected.includes(k));
+            .flatMap(g=>Object.keys(g.signals)).filter(k=>selected.includes(k) &&
+              (k!=="wheel_4" || setup.chassis?.wheels.length===4));
           if (channels.length!==selected.length)
             errors.push("VOFA 信号重复、未知或缺少对应的遥控器、底盘或航向反馈");
           else setup.usb_vofa={period_ms,channels};
@@ -275,6 +299,7 @@ function createPages(manifest) {
       "#ifndef DM02_APP_CONFIG_H","#define DM02_APP_CONFIG_H","#define APP_CONFIG_VERSION "+config.schema_version,"",
       ...all.map(k=>"#define APP_USE_"+k.toUpperCase()+" "+Number(use(k))),
       "#define APP_CHASSIS_DEFAULT "+Number(config.chassis?.profile==="default"),
+      ...(use("chassis")?["#define APP_CHASSIS_WHEELS "+config.chassis.wheels.length]:[]),
       ...(use("usb_vofa")?["#define APP_VOFA_PERIOD_MS "+config.usb_vofa.period_ms+"u",
         "#define APP_VOFA_COUNT "+config.usb_vofa.channels.length+"u"]:[]),"",
       "/* 位序分别与 can_bus_t、serial_port_t 保持一致。 */",
@@ -291,9 +316,8 @@ function createPages(manifest) {
       ...(use("usb_vofa")?['#include "tsk_usb_vofa.h"']:[]),
       ...(use("remote")?['#include "dvc_remote.h"','#ifndef REMOTE_FIXED_Y',
         '#error "Export a full project for right-Y heading control"','#endif']:[]),
-      ...(use("chassis")?['#include "chassis.h"']:[]),
-      ...(config.chassis?.profile==="default"?["#if CHASSIS_CONTROL_VERSION != 1",
-        '#error "Export a full project for the default chassis controller"',"#endif"]:[]),"",
+      ...(use("chassis")?['#include "chassis.h"',"#if CHASSIS_CONTROL_VERSION != 2",
+        '#error "Export a full project for multi-layout chassis support"',"#endif"]:[]),"",
       "#if DM02_CONFIG_VERSION != APP_CONFIG_VERSION",
       '#error "Use a matching firmware base for output-shaft rad/s"',
       "#endif","#if DM02_PURE_BSP_VERSION != 1",
@@ -367,9 +391,14 @@ function createPages(manifest) {
         code.push("    ."+k+" = "+(f.type==="number"?cf(v):v)+",");
       }
       if (key==="chassis") {
-        code.push("    .wheels = {");
-        for (const w of config.chassis.wheels)
-          code.push("        { .axis = AXIS_"+w.axis.toUpperCase()+", .direction = "+w.direction+" },");
+        const rows=geometry.wheelRows(config.chassis);
+        code.push("    .individual_arms = "+["custom","mecanum4"].includes(config.chassis.layout)+",",
+          "    .wheels = {");
+        config.chassis.wheels.forEach((w,i)=>{
+          const [kx,ky,arm]=rows[i];
+          code.push("        { .axis = AXIS_"+w.axis.toUpperCase()+", .direction = "+w.direction+",",
+            "          .kx = "+cf(kx)+", .ky = "+cf(ky)+", .arm_mm = "+cf(arm)+", .radius_mm = "+cf(w.radius_mm??0)+" },");
+        });
         code.push("    },");
       }
       code.push("};");

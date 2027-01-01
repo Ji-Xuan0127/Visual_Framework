@@ -8,7 +8,7 @@ typedef struct {
     bool ready, armed, running;
     chassis_speed_t command;
     chassis_heading_t heading;
-    float wheel_rad_s[CHASSIS_WHEELS]; /* 原轮序，已乘安装方向 */
+    float wheel_rad_s[CHASSIS_WHEELS]; /* 配置轮序，已乘安装方向 */
 } chassis_status_t;
 
 const chassis_status_t *chassis_status(void);

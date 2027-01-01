@@ -88,6 +88,21 @@ test("非正方形的等距轮心也报警",()=>{
   assert.equal(g.ratios.length,4);
 });
 
+test("三轮全向按等边三角形测量，不能把三个轮子当作四轮结果",()=>{
+  const faces=[...box(-90,-90,120,180,180,15),...wheel(0,-250),
+    ...wheel(125*Math.sqrt(3),125),...wheel(-125*Math.sqrt(3),125)];
+  for (const data of [binary(faces),ascii(faces)]) {
+    const meshes=stl.splitMeshes(stl.parseSTL(data));
+    const {selected,geometry:g}=stl.analyze(meshes,"mm","Z",3);
+    assert.equal(selected.length,3);
+    assert.ok(Math.abs(g.wheel_distance_mm-250)<0.01 && Math.abs(g.wheel_radius_mm-76)<0.01);
+    assert.ok(g.error<0.001 && !g.lowConfidence);
+    assert.equal(stl.geometry(selected),null);
+    assert.equal(stl.analyze(meshes).geometry,null);
+  }
+  assert.equal(stl.convert("triangle",500),500/Math.sqrt(3));
+});
+
 test("单一连通体手测，换算和清单边界",()=>{
   const m=measure(binary(box(0,0,0,500,500,80)));
   assert.ok(m.manual && !m.geometry);

@@ -7,6 +7,9 @@
 #define APP_USE_{{ key | upper }} {{ 1 if key in enabled else 0 }}
 {% endfor %}
 #define APP_CHASSIS_DEFAULT {{ 1 if config.get('chassis', {}).get('profile') == 'default' else 0 }}
+{% if 'chassis' in enabled %}
+#define APP_CHASSIS_WHEELS {{ config.chassis.wheels | length }}
+{% endif %}
 {% if 'usb_vofa' in enabled %}
 #define APP_VOFA_PERIOD_MS {{ config.usb_vofa.period_ms }}u
 #define APP_VOFA_COUNT {{ config.usb_vofa.channels | length }}u

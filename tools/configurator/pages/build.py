@@ -48,11 +48,12 @@ def build(offline=False):
     html = (gen.HERE / "static/index.html").read_text(encoding="utf-8")
     assert html.count("<!-- PAGES_ASSETS -->") == 1
     html = html.replace("<!-- PAGES_ASSETS -->", "\n".join(scripts))
-    for name in ("stl_import.js", "deployment.js"):
-        tag = f'<script src="/{name}"></script>'
-        assert html.count(tag) == 1
-        ui = (gen.HERE / "static" / name).read_text(encoding="utf-8")
-        html = html.replace(tag, "<script>\n" + ui + "\n</script>")
+    style = (gen.HERE / "static/workspace.css").read_text(encoding="utf-8")
+    html = html.replace('<link rel="stylesheet" href="/workspace.css">', "<style>\n" + style + "\n</style>")
+    for script in ("geometry.js", "drawing.js", "stl_import.js", "deployment.js", "workspace.js"):
+        assert html.count(f'<script src="/{script}"></script>') == 1
+        ui = (gen.HERE / "static" / script).read_text(encoding="utf-8")
+        html = html.replace(f'<script src="/{script}"></script>', "<script>\n" + ui + "\n</script>")
     (OUTPUT / "index.html").write_text(html, encoding="utf-8", newline="\n")
     if offline:
         # 固件包和压缩库内嵌在同一文件，下载时仍经过浏览器版相同的 SHA-256 校验。

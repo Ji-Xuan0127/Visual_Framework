@@ -5,6 +5,11 @@ import math
 import re
 from pathlib import Path
 
+if __package__:
+    from .geometry import wheel_rows
+else:
+    from geometry import wheel_rows
+
 HERE = Path(__file__).resolve().parent
 MANIFEST = json.loads((HERE / "manifest.json").read_text(encoding="utf-8"))
 MODULES = MANIFEST["modules"]
@@ -166,9 +171,21 @@ def _deployment(key, raw, motors):
     # 旧版右 X 和 SWB 的校准项可导入，校验后不再写入新配置。
     legacy = MANIFEST["deployment"]["legacy_remote"] if key == "remote" else {}
     fields = spec | legacy
-    if not isinstance(raw, dict) or set(raw) - set(fields) - ({"wheels", "profile"} if key == "chassis" else set()):
+    if not isinstance(raw, dict):
         raise ValueError("请检查配置字段")
     values = {}
+    extra = set()
+    if key == "chassis":
+        layout = raw.get("layout", "omni4")
+        layouts = MANIFEST["deployment"]["layouts"]
+        if not isinstance(layout, str) or layout not in layouts:
+            raise ValueError("未知底盘布局")
+        extra = {"wheels", "profile", "layout"}
+        if "layout" in raw:
+            values["layout"] = layout
+            fields = fields | layouts[layout]["fields"]
+    if set(raw) - set(fields) - extra:
+        raise ValueError("请检查配置字段")
     # 缺省时保留已有自定义工程的控制逻辑，不按数值猜测电机模式。
     if key == "chassis" and "profile" in raw:
         if raw["profile"] not in ("default", "custom"):
@@ -190,7 +207,7 @@ def _deployment(key, raw, motors):
                 raise ValueError(field["label"] + " 须为布尔值")
         else:
             value = _number(value, field, name)
-        if name in spec:
+        if name not in legacy:
             values[name] = value
 
     if key == "remote":
@@ -202,13 +219,18 @@ def _deployment(key, raw, motors):
         return values
 
     wheels = raw.get("wheels")
-    if not isinstance(wheels, list) or len(wheels) != 4:
-        raise ValueError("需要按原轮序绑定四台速度模式电机")
+    count = layouts[layout].get("count")
+    if not isinstance(wheels, list) or len(wheels) not in (3, 4) or (count and len(wheels) != count):
+        raise ValueError(f"当前布局需要绑定 {count or '3 或 4'} 台速度模式电机")
+    if values.get("profile") == "default" and (
+            layout != "omni4" or values.get("mount_angle_rad", math.pi/4) != math.pi/4):
+        raise ValueError("原车控制仅支持 π/4 四轮全向，其他布局请使用 profile=custom")
+    geometry = MANIFEST["deployment"]["wheel_geometry"] if layout == "custom" else {}
     by_name = {m["name"]: m for m in motors}
     values["wheels"] = []
     seen = set()
     for i, wheel in enumerate(wheels, 1):
-        if not isinstance(wheel, dict) or set(wheel) - {"axis", "direction"}:
+        if not isinstance(wheel, dict) or set(wheel) - {"axis", "direction"} - set(geometry):
             raise ValueError(f"轮 {i} 配置无效")
         axis, direction = wheel.get("axis"), wheel.get("direction", 1)
         if not isinstance(axis, str) or axis not in by_name:
@@ -220,7 +242,16 @@ def _deployment(key, raw, motors):
         if type(direction) is not int or direction not in (-1, 1):
             raise ValueError(f"轮 {i} 方向须为 +1 或 -1")
         seen.add(axis)
-        values["wheels"].append(dict(axis=axis, direction=direction))
+        binding = dict(axis=axis, direction=direction)
+        for name, field in geometry.items():
+            if name == "radius_mm" and name not in wheel:
+                continue
+            try:
+                binding[name] = _number(wheel.get(name, field.get("default")), field, name)
+            except ValueError as exc:
+                raise ValueError(f"轮 {i} {exc}") from exc
+        values["wheels"].append(binding)
+    wheel_rows(values)
     return values
 
 
@@ -256,7 +287,8 @@ def _usb_vofa(raw, setup):
     for group in spec["groups"]:
         src = group["source"]
         if src in setup or (src == "heading" and setup.get("chassis", {}).get("heading")):
-            allowed.extend(group["signals"])
+            allowed.extend(k for k in group["signals"]
+                           if k != "wheel_4" or len(setup["chassis"]["wheels"]) == 4)
     channels = [k for k in allowed if k in selected]
     if len(channels) != len(selected):
         raise ValueError("VOFA 信号重复、未知或缺少对应的遥控器、底盘或航向反馈")
