@@ -86,6 +86,11 @@ def deployment_script():
     return FileResponse(HERE / "static/deployment.js", media_type="text/javascript")
 
 
+@app.get("/stl_import.js")
+def stl_script():
+    return FileResponse(HERE / "static/stl_import.js", media_type="text/javascript")
+
+
 @app.get("/api/manifest")
 def manifest():
     # 示例也走同一套校验，缺少默认配置时仍可新建空白工程或读取其他工程。

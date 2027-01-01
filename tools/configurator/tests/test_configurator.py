@@ -182,10 +182,22 @@ class Rules(unittest.TestCase):
         self.assertIn(b"#define APP_CHASSIS_DEFAULT 1", gen.render(DEFAULT_CHASSIS)[header])
         for cfg in (CHASSIS, dict(CHASSIS, chassis=dict(CHASSIS["chassis"], profile="custom"))):
             self.assertIn(b"#define APP_CHASSIS_DEFAULT 0", gen.render(cfg)[header])
-        for change in ({"limit": 2.7266213}, {"ki": 0}, {"id": 5}):
-            wrong = copy.deepcopy(DEFAULT_CHASSIS)
-            wrong["motors"][0].update(change)
-            self.assertFalse(validate(wrong)["ok"])
+        edited = copy.deepcopy(DEFAULT_CHASSIS)
+        edited["chassis"].update(wheel_radius_mm=80, wheel_distance_mm=320, v_max_m_s=1.2, heading=False)
+        edited["chassis"]["wheels"][0]["direction"] = -1
+        edited["remote"]["left_x_mid"] = 1010
+        edited["motors"][0].update(limit=2.7266213, kp=500, ki=100)
+        self.assertEqual(validate(edited)["config"], edited)
+        self.assertIn(b"#define APP_CHASSIS_DEFAULT 1", gen.render(edited)[header])
+        for change in ({"ki": 0}, {"kd": 1}, {"id": 5}, {"gear_ratio": 10}):
+            other = copy.deepcopy(DEFAULT_CHASSIS)
+            other["motors"][0].update(change)
+            self.assertIn(b"#define APP_CHASSIS_DEFAULT 0", gen.render(other)[header])
+            self.assertEqual(validate(other)["config"]["motors"], other["motors"])
+            self.assertEqual(other["chassis"]["profile"], "default")
+        bad = copy.deepcopy(DEFAULT_CHASSIS)
+        bad["motors"][0]["id"] = 2
+        self.assertFalse(validate(bad)["ok"])
         report = validate(CHASSIS)
         self.assertTrue(report["ok"], report["errors"])
         self.assertTrue({"uart5","uart7","serial","sbus","remote","chassis","pid","dji",

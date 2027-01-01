@@ -202,6 +202,21 @@ dialog h2 {font-size:18px}
 dialog p, dialog .field {margin:15px 0}
 .actions {display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
 #logDialog {width:min(910px,95vw)}
+#importStl {margin-top:12px;color:var(--accent)}
+#stlDialog {width:min(950px,96vw)}
+#stlDialog :is(.field,p) {margin:6px 0}
+#stlDialog .row>.field {flex:1;min-width:100px}
+#stlDialog .row>.file-field {flex:3;min-width:min(240px,100%)}
+#stlDialog .views {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(310px,100%),1fr));gap:12px;margin:10px 0}
+#stlDialog canvas {width:100%;display:block;background:var(--soft);border-radius:9px;cursor:crosshair}
+#stlDialog .views h3 {margin-bottom:5px}
+#stlParts {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(195px,100%),1fr));gap:4px;
+  max-height:115px;overflow:auto;margin:6px 0}
+#stlParts label {display:flex;gap:6px;align-items:center;font-size:12px;border-radius:6px;padding:5px}
+#stlParts label:has(:checked) {background:var(--tint);color:var(--accent)}
+#stlResult {padding:10px 13px;background:var(--tint);color:#105d52;border-radius:8px;margin-top:10px}
+#stlWarning:not(:empty) {padding:7px 10px;border-radius:7px;background:#fff4d9;color:#805006}
+#stlError,#stlRange {color:var(--warn)}
 pre {font:13px/1.55 var(--mono);background:#11262e;color:#d4eee9;padding:16px;border-radius:10px;
   white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;max-height:60vh}
 #loadError {color:var(--warn);overflow-wrap:anywhere}
@@ -337,7 +352,6 @@ pre {font:13px/1.55 var(--mono);background:#11262e;color:#d4eee9;padding:16px;bo
      <label class="check"><input type="checkbox" id="enableRemote">FS-i6X 遥控器</label>
     </div>
     <p class="hint" id="deployHint">添加四台 M3508 并自动绑定轮位，或勾选底盘使用已有速度轴。</p>
-    <button id="customizeChassis" hidden>切换自定义底盘</button>
    </div>
    <div class="section" id="driveSetup" hidden></div>
    <div class="section" id="remoteSetup" hidden></div>
@@ -410,6 +424,43 @@ pre {font:13px/1.55 var(--mono);background:#11262e;color:#d4eee9;padding:16px;bo
  <p id="driveError" class="hint" role="alert"></p>
  <div class="actions"><button data-close>取消</button><button class="primary" id="createWheels">添加并绑定</button></div>
 </dialog>
+<dialog id="stlDialog" aria-labelledby="stlTitle">
+ <div class="row spread"><h2 id="stlTitle">导入 STL 自动测量</h2><button data-close>关闭</button></div>
+ <p class="hint">模型只在本机浏览器解析，不上传。请导出带四轮的底盘，最多 10 万个三角面、32 MiB。</p>
+ <div class="row wrap">
+  <label class="field file-field">底盘模型<input type="file" id="stlFile" accept=".stl"></label>
+  <label class="field">模型单位<select id="stlUnit"><option>mm</option><option>m</option><option>inch</option></select></label>
+  <label class="field">竖直轴 (+Up)<select id="stlUp"><option>Z</option><option>Y</option><option>X</option></select></label>
+ </div>
+ <p id="stlError" role="alert"></p>
+ <div id="stlWorkspace" hidden>
+  <div class="row wrap spread"><span id="stlInfo" class="muted"></span>
+   <label class="check"><input type="checkbox" id="stlFront">切换主视图</label>
+   <label class="check"><input type="checkbox" id="stlManual">手动两点量测 / 输入实测值</label>
+  </div>
+  <div class="views">
+   <div><h3 id="stlTopHint"></h3><canvas id="stlTop" width="900" height="500" aria-labelledby="stlTopHint"></canvas></div>
+   <div><h3 id="stlSideHint"></h3><canvas id="stlSide" width="900" height="500" aria-labelledby="stlSideHint"></canvas></div>
+  </div>
+  <div id="stlSelect">
+   <div class="row wrap"><b id="stlCount"></b><small>按编号显示估算外径与中心高度，单位 mm</small>
+    <span class="fill"></span><button id="stlReset">恢复自动选择</button></div>
+   <div id="stlParts"></div>
+   <p class="hint">以俯视最窄方向估计轮轴，取轮面径向距离的 98% 分位估算外径，四轮取平均。小辊子可能带来 0.5～2 mm 或更大偏差，请核对实物。</p>
+  </div>
+  <div id="stlMeasure" hidden>
+   <div class="row wrap">
+    <label class="field">俯视量测<select id="stlKind"><option value="diagonal">对角轮心距</option><option value="adjacent">相邻轮心距</option></select></label>
+    <label class="field">轮心距 · mm<input type="number" step="any" min="0" id="stlSpacing"></label>
+    <label class="field">轮子外径 · mm<input type="number" step="any" min="0" id="stlDiameter"></label>
+   </div>
+   <p class="hint">在两幅图中各点两次，第三次点击重新取点。也可直接输入毫米值。侧视图建议竖直取轮顶与轮底。</p>
+  </div>
+  <div id="stlResult" aria-live="polite"><b id="stlValues"></b><div id="stlSymmetry"></div><div id="stlSpeed"></div></div>
+  <p id="stlWarning" role="status"></p><p id="stlRange" role="alert"></p>
+ </div>
+ <div class="actions"><button data-close>取消</button><button id="stlApply" class="primary" disabled>确认回填</button></div>
+</dialog>
 <dialog id="newDialog">
  <h2>新建工程</h2>
  <p>选择初始配置。当前未生成的修改将被替换，磁盘上的工程会保留。</p>
@@ -423,6 +474,7 @@ pre {font:13px/1.55 var(--mono);background:#11262e;color:#d4eee9;padding:16px;bo
 </dialog>
 <div id="toast" hidden role="status"></div>
 <!-- PAGES_ASSETS -->
+<script src="/stl_import.js"></script>
 <script src="/deployment.js"></script>
 <script>
 "use strict";
@@ -611,14 +663,6 @@ function renderMotors() {
     </article>`;
   }).join("") || `<div class="blank">${icon("motor")}<p>${filter?busKey(filter).toUpperCase():"当前工程"} 暂无电机</p>
       <button data-action="add">添加电机</button></div>`;
-  if (cfg.chassis?.profile==="default") {
-    for (const card of $("motors").querySelectorAll("[data-i]")) {
-      const motor=cfg.motors[Number(card.dataset.i)];
-      if (cfg.chassis.wheels.some(w=>w.axis===motor.name)) {
-        for (const node of card.querySelectorAll('input,select,[data-action="remove"]')) node.disabled=true;
-      }
-    }
-  }
   addresses();
 }
 function addresses() {
@@ -752,6 +796,7 @@ $("all").onclick=()=>showBus("");
 
 function checks() {
   const node=$("checks"), ok=!!report?.ok;
+  if (ok && cfg.chassis) showDriveHint(report.config.chassis);
   const auto=(report?.added||[]).map(k=>manifest.modules[k].label);
   const details=node.querySelector("details")?.open?"open":"";
   node.classList.toggle("invalid",!ok);

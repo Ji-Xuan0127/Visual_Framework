@@ -26,6 +26,15 @@ cases = [gen.read_config(gen.ROOT / gen.CONFIG), MINIMAL, MULTI, CHASSIS, direct
          dict(MINIMAL, schema_version=1, modules=["can1"], motors=[
              motor("old", "dji", 1, 1, limit=500, kp=2, ki=1.1, kd=0.2),
              motor("other", "dji", 1, 2, model="DJI_M2006")])]
+cases.extend([
+    dict(DEFAULT_CHASSIS, chassis=dict(DEFAULT_CHASSIS["chassis"], wheel_radius_mm=80,
+                                       wheel_distance_mm=320, v_max_m_s=1.2, heading=False)),
+    dict(DEFAULT_CHASSIS, remote=dict(DEFAULT_CHASSIS["remote"], angle_scale=230)),
+    dict(DEFAULT_CHASSIS, remote=dict(DEFAULT_CHASSIS["remote"], left_x_mid=1010)),
+])
+for change in ({"ki": 0}, {"kd": 1}, {"gear_ratio": 10}, {"id": 5}, {"id": 2}, {"kp": 500}):
+    cases.append(dict(DEFAULT_CHASSIS, motors=[dict(DEFAULT_CHASSIS["motors"][0], **change),
+                                               *DEFAULT_CHASSIS["motors"][1:]]))
 for driver, spec in DRIVERS.items():
     for mode in spec["modes"]:
         for model in spec.get("models", [None]):

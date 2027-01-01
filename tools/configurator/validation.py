@@ -224,19 +224,21 @@ def _deployment(key, raw, motors):
     return values
 
 
-def _check_default_chassis(setup, motors):
-    """原车模式固定硬件和参数，避免四轮误用单轴默认限幅。"""
-    spec = MANIFEST["deployment"]
-    for key in ("chassis", "remote"):
-        if key not in setup or any(setup[key][k] != f["default"] for k, f in spec[key].items()):
-            raise ValueError("默认底盘需要原车底盘和遥控参数，调整参数请切换自定义底盘")
+def _supports_original_control(setup, motors):
+    """仅判断固件专用控制能否执行本次配置，不限制几何、方向、限速和 PI 调参。"""
+    # dvc_remote.c 的原车分支固定使用 4.3139 刻度/度。
+    if setup["remote"]["angle_scale"] != MANIFEST["deployment"]["remote"]["angle_scale"]["default"]:
+        return False
+    # tsk_motor.c 对 CAN1 0x200 整帧计算，chassis_wheel_current 只支持正 Ki 的 PI。
     by_name = {m["name"]: m for m in motors}
-    for i, wheel in enumerate(setup["chassis"]["wheels"], 1):
+    for wheel in setup["chassis"]["wheels"]:
         motor = by_name[wheel["axis"]]
-        expected = dict(spec["wheel_motor"], bus="CAN_BUS_1", id=i,
-                        gear_ratio=DRIVERS["dji"]["ratios"]["DJI_M3508"])
-        if wheel["direction"] != 1 or any(motor.get(k) != v for k, v in expected.items()):
-            raise ValueError(f"默认底盘的轮 {i} 需要 CAN1 #{i} 和原车 M3508 参数，调整参数请切换自定义底盘")
+        if (motor["driver"] != "dji" or motor["model"] != "DJI_M3508" or motor["mode"] != "speed"
+                or motor["bus"] != "CAN_BUS_1" or motor["id"] > 4
+                or motor["gear_ratio"] != DRIVERS["dji"]["ratios"]["DJI_M3508"]
+                or motor["ki"] <= 0 or motor["kd"] != 0):
+            return False
+    return True
 
 
 def _usb_vofa(raw, setup):
@@ -332,11 +334,9 @@ def validate(config):
         elif key in config:
             errors.append(f'请启用 {MODULES[key]["label"]} 或移除对应配置')
 
-    if deployment.get("chassis", {}).get("profile") == "default" and not errors:
-        try:
-            _check_default_chassis(deployment, motors)
-        except ValueError as exc:
-            errors.append(str(exc))
+    if not errors and deployment.get("chassis", {}).get("profile") == "default":
+        if not _supports_original_control(deployment, motors):
+            deployment["chassis"]["profile"] = "custom"
 
     if "usb_vofa" in enabled:
         try:
