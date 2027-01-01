@@ -18,8 +18,95 @@ function bounds(points) {
   return {lo,hi,size,span:Math.max(...size)};
 }
 
-// 轮轴应水平。搜索俯视最窄投影估算轴向，垂直于它的水平线为滚动方向。
-// 用轮面中心到顶点距离的 98% 分位数估外半径，减少小辊子凹槽和离群尖点的影响。
+// 在轮面局部坐标中最小二乘拟圆。先去均值，避免装配原点离车轮很远时损失精度。
+function circleFit(samples) {
+  const u=mean(samples.map(p=>p.u)), z=mean(samples.map(p=>p.z));
+  let xx=0,xy=0,yy=0,xr=0,yr=0;
+  for (const p of samples) {
+    const x=p.u-u, y=p.z-z, r2=x*x+y*y;
+    xx+=x*x; xy+=x*y; yy+=y*y; xr+=x*r2; yr+=y*r2;
+  }
+  const det=xx*yy-xy*xy;
+  if (det<=1e-4*(xx+yy)**2) return null;
+  const cu=u+(xr*yy-yr*xy)/(2*det), cz=z+(yr*xx-xr*xy)/(2*det);
+  const radii=samples.map(p=>Math.hypot(p.u-cu,p.z-cz));
+  return {u:cu,z:cz,radius:mean(radii),radii};
+}
+
+// 每隔 5° 找一次轮面与地面的接触点，避免把密集的内孔、轮辐顶点计入外径。
+// 多排滚子可能有不同的接触半径。保留拟合残差供界面提示，不强制贴合预设。
+function fitRim(profile,height) {
+  let ring=[];
+  for (let i=0;i<72;i++) {
+    const c=Math.cos(i*Math.PI/36), s=Math.sin(i*Math.PI/36);
+    let best=-Infinity, hit;
+    for (const p of profile) {
+      const d=p.u*c+p.z*s;
+      if (d>best) { best=d; hit=p; }
+    }
+    ring.push({u:hit.u,z:hit.z,hit,c,s});
+  }
+  if (new Set(ring.map(p=>p.hit)).size<8) return null;
+  // 剔除局部缺口和孤立尖点，要求剩余接触点仍覆盖大部分圆周。
+  for (let pass=0;pass<4;pass++) {
+    const fit=circleFit(ring);
+    if (!fit || Math.hypot(fit.u,fit.z)>height*0.1 || Math.abs(2*fit.radius-height)>height*0.15)
+      return null;
+    const errors=fit.radii.map(r=>Math.abs(r-fit.radius));
+    const median=errors.slice().sort((a,b)=>a-b)[Math.floor(errors.length/2)];
+    const keep=ring.filter((p,i)=>errors[i]<=Math.max(height*0.002,median*3));
+    if (keep.length===ring.length || pass===3) {
+      if (median>height*0.01) return null;
+      // 圆柱用拟合半径，避免三角面弦高误差。滚子外缘不等高时，接地点可能
+      // 偏离竖直方向，应当取轮心到支撑平面的法向距离，而非轮心到接触点的斜距。
+      const spread=Math.max(...fit.radii)-Math.min(...fit.radii);
+      const rolling=spread>height*0.0005;
+      const radius=rolling?mean(ring.map(p=>(p.u-fit.u)*p.c+(p.z-fit.z)*p.s)):fit.radius;
+      return {u:fit.u,z:fit.z,radius,spread,rolling};
+    }
+    if (keep.length<54 || new Set(keep.map(p=>p.hit)).size<8) return null;
+    ring=keep;
+  }
+}
+
+// 沿轮轴寻找成对的平行轮片。多对轮片共同支持的中面比含螺钉、凸台的外包盒可靠。
+function axleCenter(profile,fit,height) {
+  const rim=[], planes=[], tol=height*1e-5;
+  for (const p of profile) {
+    const r=Math.hypot(p.u-fit.u,p.z-fit.z);
+    if (r>=fit.radius*0.9 && r<=fit.radius*1.03) rim.push(p.a);
+    if (r>=fit.radius*0.5) planes.push(p.a);
+  }
+  if (!rim.length) return 0;
+  const low=Math.min(...rim),high=Math.max(...rim),mid=(low+high)/2;
+  planes.sort((a,b)=>a-b);
+  const layers=[];
+  for (let i=0,j;i<planes.length;i=j) {
+    j=i+1;
+    while (j<planes.length && planes[j]-planes[i]<=tol) j++;
+    if (j-i>=6) layers.push({a:mean(planes.slice(i,j)),n:j-i});
+  }
+  const strong=layers.sort((a,b)=>b.n-a.n).slice(0,16);
+  const pairs=[];
+  for (const left of strong) for (const right of strong) {
+    if (left.a>=mid || right.a<=mid) continue;
+    const center=(left.a+right.a)/2;
+    if (Math.abs(center-mid)<(high-low)*0.1)
+      pairs.push({center,weight:Math.min(left.n,right.n)});
+  }
+  let best=0,result=mid;
+  for (const p of pairs) {
+    const group=pairs.filter(q=>Math.abs(q.center-p.center)<tol*2);
+    const weight=group.reduce((sum,q)=>sum+q.weight,0);
+    if (group.length>=2 && weight>best) {
+      best=weight;
+      result=mean(group.map(q=>q.center));
+    }
+  }
+  return result;
+}
+
+// 轮轴应水平。先粗搜俯视最窄方向，再只对可能是车轮的零件逐级细化角度。
 function fitWheel(points,id) {
   const box=bounds(points), [x,y,z]=box.lo, height=box.size[2];
   let best=Infinity, angle=0;
@@ -37,17 +124,30 @@ function fitWheel(points,id) {
   }
   scan(0,Math.PI/36,18);
   scan(angle,Math.PI/360,5);
-  const c=Math.cos(angle), s=Math.sin(angle), cz=z+height/2;
-  const cx=x+box.size[0]/2, cy=y+box.size[1]/2;
+  const candidate=height>0 && best<height*1.15 && points.length>=16 &&
+    Math.hypot(box.size[0],box.size[1])>=height*0.75;
+  if (candidate) for (let i=1;i<=4;i++) scan(angle,Math.PI/(360*10**i),5);
+  const c=Math.cos(angle), s=Math.sin(angle);
+  let cx=x+box.size[0]/2, cy=y+box.size[1]/2, cz=z+height/2;
+  const profile=candidate?points.map(p=>({a:(p[0]-cx)*c+(p[1]-cy)*s,
+    u:(p[1]-cy)*c-(p[0]-cx)*s,z:p[2]-cz})):[];
+  const fit=candidate?fitRim(profile,height):null;
+  if (fit) {
+    const a=axleCenter(profile,fit,height);
+    cx+=a*c-fit.u*s;
+    cy+=a*s+fit.u*c;
+    cz+=fit.z;
+  }
   let extent=0;
-  const radii=points.map(p=>{
+  const radii=[];
+  for (const p of points) {
     const u=(p[1]-cy)*c-(p[0]-cx)*s;
     extent=Math.max(extent,Math.abs(u));
-    return Math.hypot(u,p[2]-cz);
-  }).sort((a,b)=>a-b);
-  const radius=radii[Math.floor((radii.length-1)*0.98)];
+    if (!fit) radii.push(Math.hypot(u,p[2]-cz));
+  }
+  const radius=fit?.radius??radii.sort((a,b)=>a-b)[Math.floor((radii.length-1)*0.98)];
   const shape=height?Math.abs(2*extent/height-1)+Math.abs(2*radius/height-1):Infinity;
-  return {id,points,box,cx,cy,cz,radius,width:best,height,shape};
+  return {id,points,box,cx,cy,cz,radius,width:best,height,shape,rimSpread:fit?.spread,rolling:fit?.rolling};
 }
 
 function geometry(wheels,count=4) {
@@ -116,6 +216,16 @@ function checkGeometry(g,spec) {
     result[key]=Number(value.toFixed(6));
   }
   return {result};
+}
+
+// 标称值只是额外的确认选项。仅在原车四轮布局且每轮两项尺寸都相差不超过
+// 0.25 mm 时提供，始终保留模型测量值，不把其他底盘自动修正到原车尺寸。
+function nominalGeometry(g,spec) {
+  if (!g || g.ordered.length!==4 || g.nonSquare || g.lowConfidence) return null;
+  const L=spec.wheel_distance_mm.default, r=spec.wheel_radius_mm.default;
+  if (!g.ordered.every((p,i)=>p.rimSpread!==undefined &&
+      Math.abs(g.distances[i]-L)<=0.25 && Math.abs(p.radius-r)<=0.25)) return null;
+  return checkGeometry({wheel_distance_mm:L,wheel_radius_mm:r},spec).result;
 }
 
 const fmt=n=>Number(n.toFixed(3));
@@ -212,7 +322,7 @@ function open(spec,speed,apply,chassis={}) {
   const $=id=>document.getElementById("step"+id);
   const dialog=$("Dialog"), file=$("File"), up=$("Up"), manual=$("Manual");
   const spacing=$("Spacing"), diameter=$("Diameter"), list=$("Parts");
-  let parsed,model,selected,marks,values,worker;
+  let parsed,model,selected,marks,values,nominal,worker;
   file.value="";
   up.value="Z";
   $("Front").checked=false;
@@ -221,6 +331,7 @@ function open(spec,speed,apply,chassis={}) {
   $("Workspace").hidden=true;
   $("Error").textContent="";
   $("Apply").disabled=true;
+  $("Nominal").hidden=true;
 
   function refresh() {
     const warnings=[], g=manual.checked?null:geometry([...selected],count);
@@ -233,6 +344,11 @@ function open(spec,speed,apply,chassis={}) {
       if (triangle && g.error>0.05) warnings.push("轮心明显偏离等边三角形，请复核布局。");
       if (square && g.nonSquare) warnings.push("轮心明显偏离正方形，请核对轮 1 滚动角。回填不会更改安装角。");
       if (!triangle && !square) warnings.push("仅回填平均力臂与半径，请核对矩形轮距、轴距和当前滚动角。");
+      if (g.ordered.some(p=>p.rimSpread===undefined))
+        warnings.push("部分轮缘无法稳定拟圆，已按径向距离的 98% 分位估算，请复核。");
+      else if (g.ordered.some(p=>p.rolling))
+        warnings.push("轮缘不等高，显示的是平均滚动半径。各轮中最大的轮缘半径差为 "+
+          fmt(Math.max(...g.ordered.map(p=>p.rimSpread)))+" mm。");
       if (g.lowConfidence) warnings.push("轮廓或尺寸差异较大，识别置信度低，请重新选择零件或手动量测。");
     }
     $("Warning").textContent=warnings.join(" ");
@@ -243,6 +359,11 @@ function open(spec,speed,apply,chassis={}) {
     const check=measurement?checkGeometry(measurement,spec):{};
     values=check.result;
     $("Apply").disabled=!values;
+    nominal=square && values?nominalGeometry(g,spec):null;
+    $("Nominal").hidden=!nominal;
+    if (nominal) $("Nominal").textContent="按原车标称回填 L "+nominal.wheel_distance_mm+
+      " / r "+nominal.wheel_radius_mm+" mm";
+    $("Apply").textContent=nominal?"按测量值回填":"确认回填";
     $("Range").textContent=check.error || "";
     const d=measurement?.wheel_distance_mm,r=measurement?.wheel_radius_mm;
     const show=v=>Number.isFinite(v)?fmt(v):"—";
@@ -367,11 +488,12 @@ function open(spec,speed,apply,chassis={}) {
   file.onchange=()=>{
     stopWorker();
     const source=file.files[0];
-    parsed=model=values=selected=null;
+    parsed=model=values=nominal=selected=null;
     $("Top").onclick=$("Side").onclick=null;
     list.replaceChildren();
     $("Workspace").hidden=true;
     $("Apply").disabled=true;
+    $("Nominal").hidden=true;
     $("Error").textContent="";
     if (!source) return;
     const fail=message=>{
@@ -404,11 +526,13 @@ function open(spec,speed,apply,chassis={}) {
       worker.postMessage(source);
     } catch (err) { fail(err.message); }
   };
-  $("Apply").onclick=()=>{
-    if (!values || !dialog.open) return;
+  function confirmGeometry(result) {
+    if (!result || !dialog.open) return;
     dialog.close();
-    apply(values);
-  };
+    apply(result);
+  }
+  $("Apply").onclick=()=>confirmGeometry(values);
+  $("Nominal").onclick=()=>confirmGeometry(nominal);
   dialog.onclose=()=>{
     stopWorker();
     parsed=model=selected=null;
@@ -419,7 +543,7 @@ function open(spec,speed,apply,chassis={}) {
   dialog.showModal();
 }
 
-const api={analyze,fitWheel,detectWheels,geometry,convert,checkGeometry,open};
+const api={analyze,fitWheel,detectWheels,geometry,convert,checkGeometry,nominalGeometry,open};
 if (typeof module!=="undefined" && module.exports) module.exports=api;
 else window.StepImport=api;
 })();

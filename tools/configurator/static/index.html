@@ -289,7 +289,7 @@
    <div class="row wrap"><b id="stepCount"></b><small>按编号显示估算外径与中心高度，单位 mm</small>
     <span class="fill"></span><button id="stepReset">恢复自动选择</button></div>
    <div id="stepParts"></div>
-   <p class="hint">以俯视最窄方向估计轮轴，取轮面径向距离的 98% 分位估算外径，各轮取平均。小辊子可能带来 0.5～2 mm 或更大偏差，请核对实物。</p>
+   <p class="hint">按轮片对称面和轮缘定位轮心。圆轮拟合外圆，多排滚子按不同滚动方向的平均接触高度估算半径。请核对轮组和实物。</p>
   </div>
   <div id="stepMeasure" hidden>
    <div class="row wrap">
@@ -302,7 +302,7 @@
   <div id="stepResult" aria-live="polite"><b id="stepValues"></b><div id="stepSymmetry"></div><div id="stepSpeed"></div></div>
   <p id="stepWarning" role="status"></p><p id="stepRange" role="alert"></p>
  </div>
- <div class="actions"><button data-close>取消</button><button id="stepApply" class="primary" disabled>确认回填</button></div>
+ <div class="actions wrap"><button data-close>取消</button><button id="stepNominal" hidden></button><button id="stepApply" class="primary" disabled>确认回填</button></div>
 </dialog>
 <dialog id="newDialog">
  <div class="row spread"><h2>新建工程</h2>

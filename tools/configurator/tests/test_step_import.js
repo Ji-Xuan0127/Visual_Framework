@@ -17,8 +17,8 @@ const four=load("omni4.step");
 function square(model) {
   assert.equal(model.selected.length,4);
   const g=model.geometry;
-  assert.ok(Math.abs(g.wheel_distance_mm/(250*Math.SQRT2)-1)<0.01);
-  assert.ok(Math.abs(g.wheel_radius_mm/76-1)<0.01);
+  assert.ok(Math.abs(g.wheel_distance_mm-250*Math.SQRT2)<0.01);
+  assert.ok(Math.abs(g.wheel_radius_mm-76)<0.01);
   assert.ok(!g.nonSquare && !g.lowConfidence && g.deviation<0.01);
   assert.ok(step.checkGeometry(g,spec).result);
 }
@@ -55,6 +55,61 @@ test("四轮长方形报警",async()=>{
   const {geometry:g}=step.analyze(meshes.map(m=>m.map(([x,y,z])=>[x,y-Math.sign(y)*100,z])));
   assert.ok(g.deviation<0.01 && g.nonSquare);
   assert.equal(g.ratios.length,4);
+});
+
+// 不包含实车 CAD 数据。用独立轮片、单侧凸台及密集内圈复现旧版偏差。
+function wheel(angle,distance,radius) {
+  const c=Math.cos(angle),s=Math.sin(angle),points=[];
+  function ring(axial,r,n,notch=false) {
+    for (let i=0;i<n;i++) {
+      const theta=(i+0.37)*2*Math.PI/n;
+      const u=r*Math.cos(theta),z=r*Math.sin(theta);
+      if (notch && z>radius-2) continue;
+      points.push([500+c*(distance+axial)-s*u,-300+s*(distance+axial)+c*u,90+z]);
+    }
+  }
+  for (const a of [-18,18]) ring(a,radius,83,true);
+  ring(20,20,80);
+  for (let i=0;i<110;i++) ring(i%2?10:-10,radius-1,90);
+  return points;
+}
+
+test("单侧轮毂、轮缘缺口和密集内圈不偏移 L 和 r，任意安装角不吸附默认值",()=>{
+  for (const [angle,L,r] of [[0,353.88,76],[17.244,328.6,65.7],[45,353.89,76.12]]) {
+    const meshes=Array.from({length:4},(_,i)=>wheel(angle*Math.PI/180+i*Math.PI/2,L,r));
+    const {geometry:g}=step.analyze(meshes);
+    assert.ok(Math.abs(g.wheel_distance_mm-L)<0.001);
+    assert.ok(Math.abs(g.wheel_radius_mm-r)<0.001);
+    assert.ok(g.ordered.every(p=>Math.abs(p.cz-90)<0.001));
+    const nominal=step.nominalGeometry(g,spec);
+    if (L===328.6) assert.equal(nominal,null);
+    else assert.deepEqual(nominal,{wheel_distance_mm:353.88,wheel_radius_mm:76});
+    assert.ok(Math.abs(g.wheel_radius_mm-r)<0.001);
+  }
+});
+
+test("双排滚子按方向测量接触高度，轮片对称面不受两侧外缘不等高影响",()=>{
+  const points=[];
+  for (const a of [-15,-8,8,15]) for (let i=0;i<180;i++) {
+    const theta=i*Math.PI/90;
+    points.push([a,70*Math.cos(theta),70*Math.sin(theta)]);
+  }
+  for (const side of [-1,1]) for (let i=0;i<360;i++) {
+    const theta=i*Math.PI/180;
+    const r=76+side*0.12-0.6*(1+side*Math.cos(13*theta));
+    points.push([side*10+(side>0?0.5:0),r*Math.cos(theta),r*Math.sin(theta)]);
+  }
+  const p=step.fitWheel(points,0);
+  assert.ok(p.rolling && p.rimSpread>0.15);
+  assert.ok(Math.abs(p.cx)<0.001);
+  assert.ok(Math.abs(p.radius-76)<0.15);
+});
+
+test("几何差异超限、三轮或手动测量不提供原车标称选项",async()=>{
+  assert.equal(step.nominalGeometry(null,spec),null);
+  const {meshes}=await load("omni3-inch.stp");
+  assert.equal(step.nominalGeometry(step.analyze(meshes,"Z",3).geometry,spec),null);
+  assert.equal(step.nominalGeometry(step.analyze((await four).meshes).geometry,spec),null);
 });
 
 test("复杂实体的抽样保留极值点，接触的两个实体不焊接",()=>{

@@ -3,6 +3,30 @@
 
 class StepError extends Error {}
 
+// 密集装配中的孔、螺纹会占用大部分随机样本。按包围盒中心向各方向取最外点，
+// 在六个立方体投影面上分别分格，保留滚子顶部和轮缘，不依赖用户选择的竖直轴。
+function surfaceSamples(xyz,lo,hi,side) {
+  const center=lo.map((j,k)=>(xyz[j+k]+xyz[hi[k]+k])/2);
+  const depth=new Float64Array(6*side*side);
+  const ids=new Int32Array(depth.length).fill(-1);
+  const cell=v=>Math.min(side-1,Math.floor((1+v)*side/2));
+  const p=[0,0,0];
+  for (let j=0;j<xyz.length;j+=3) {
+    let axis=0;
+    for (let k=0;k<3;k++) {
+      p[k]=xyz[j+k]-center[k];
+      if (Math.abs(p[k])>Math.abs(p[axis])) axis=k;
+    }
+    const d=Math.abs(p[axis]);
+    if (!d) continue;
+    const face=2*axis+(p[axis]>0?1:0);
+    const index=(face*side+cell(p[(axis+1)%3]/d))*side+cell(p[(axis+2)%3]/d);
+    const r2=p[0]*p[0]+p[1]*p[1]+p[2]*p[2];
+    if (r2>depth[index]) { depth[index]=r2; ids[index]=j; }
+  }
+  return ids;
+}
+
 // 每个实体或独立壳体单独保留。装配中相互接触的车轮和轮轴不能按坐标合并。
 function compactModel(result) {
   if (!result.success || !result.meshes?.length)
@@ -23,6 +47,9 @@ function compactModel(result) {
       throw new StepError("模型含无效的三角面或顶点坐标。");
     // 用可重复的蓄水池抽样限制预览开销，始终保留六个方向的真实极值点。
     const limit=Math.max(32,Math.floor(weight(part)*ratio));
+    // 即使方向采样每个格子都非空，也不突破单件 16384 点加六个极值点的上限。
+    const side=xyz.length>limit*3?Math.min(40,Math.floor(Math.sqrt(limit/2))):0;
+    const reservoir=Math.min(limit,16384-6*side*side);
     const ids=[], lo=[0,0,0], hi=[0,0,0];
     let seed=1;
     for (let j=0;j<xyz.length;j+=3) {
@@ -31,11 +58,15 @@ function compactModel(result) {
         if (xyz[j+k]>xyz[hi[k]+k]) hi[k]=j;
       }
       seed=(Math.imul(seed,1664525)+1013904223)>>>0;
-      const slot=j/3<limit?j/3:Math.floor(seed/4294967296*(j/3+1));
-      if (slot<limit) ids[slot]=j;
+      const slot=j/3<reservoir?j/3:Math.floor(seed/4294967296*(j/3+1));
+      if (slot<reservoir) ids[slot]=j;
     }
-    if (xyz.length>limit*3)
-      for (const j of [...lo,...hi]) if (!ids.includes(j)) ids.push(j);
+    if (xyz.length>reservoir*3) {
+      const kept=new Set(ids);
+      for (const j of [...lo,...hi,...surfaceSamples(xyz,lo,hi,side)]) {
+        if (j>=0 && !kept.has(j)) { kept.add(j); ids.push(j); }
+      }
+    }
     meshes.push(ids.map(j=>[xyz[j],xyz[j+1],xyz[j+2]]));
     names.push((part.name || "").slice(0,80));
     for (let i=0;i<indices.length;i+=3,face++) {
