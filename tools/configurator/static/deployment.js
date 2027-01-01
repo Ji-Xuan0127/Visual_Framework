@@ -230,7 +230,7 @@ function renderDrive(c,preview) {
     <section class="panel parameters">
      <div class="panel-title">${icon("sliders")}<h3>底盘参数</h3>
       ${preview?'<span class="tag">预设值</span>':layout==="omni4" || layout==="omni3"?
-        '<button class="bare" id="importStl">'+icon("ruler")+'导入 STL 自动测量</button>':""}
+        '<button class="bare" id="importStep">'+icon("ruler")+'导入 STEP 自动测量</button>':""}
      </div>
      <div class="section">
       <div class="fields">${fields([...geometry,"wheel_radius_mm","wheel_max_rad_s","v_max_m_s","w_max_rad_s"])}</div>
@@ -292,8 +292,8 @@ function renderDrive(c,preview) {
     return;
   }
   showDriveHint(report?.config?.chassis || c);
-  if ($("importStl")) $("importStl").onclick=()=>{
-    StlImport.open(manifest.deployment.chassis,c.wheel_max_rad_s,values=>{
+  if ($("importStep")) $("importStep").onclick=()=>{
+    StepImport.open(manifest.deployment.chassis,c.wheel_max_rad_s,values=>{
       c.wheel_distance_mm=values.wheel_distance_mm;
       c.wheel_radius_mm=values.wheel_radius_mm;
       renderDeployment();change(0);
@@ -310,14 +310,14 @@ function renderDrive(c,preview) {
     const x=$("measured").valueAsNumber, y=$("measuredY").valueAsNumber;
     if (!(x>0) || (kind==="rectangle" && !(y>0))) return toast("请填写正数长度");
     const update={};
-    if (kind==="diameter") update.wheel_radius_mm=StlImport.convert(kind,x);
+    if (kind==="diameter") update.wheel_radius_mm=StepImport.convert(kind,x);
     else if (kind==="rectangle") {
       update.wheel_distance_mm=Math.hypot(x,y)/2;
       update.mount_angle_rad=Math.atan2(x,y);
     } else if (kind==="adjacent") {
-      update.wheel_distance_mm=StlImport.convert(layout==="omni3"?"triangle":kind,x);
+      update.wheel_distance_mm=StepImport.convert(layout==="omni3"?"triangle":kind,x);
       if (layout==="omni4") update.mount_angle_rad=Math.PI/4;
-    } else update.wheel_distance_mm=StlImport.convert(kind,x);
+    } else update.wheel_distance_mm=StepImport.convert(kind,x);
     for (const [key,v] of Object.entries(update)) {
       const f=manifest.deployment.chassis[key] || spec.fields[key];
       if (!Number.isFinite(v) || v<f.min || v>f.max)

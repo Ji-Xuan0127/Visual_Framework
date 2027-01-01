@@ -1,0 +1,25 @@
+STEP importer for the browser configurator
+
+occt-import-js 0.0.23 by Viktor Kovacs and contributors (LGPL 2.1)
+https://github.com/kovacsv/occt-import-js/tree/c2148e54b456b571238d35cac037d304053d64b2
+Open CASCADE Technology by Open CASCADE SAS and contributors (LGPL 2.1 with OCCT exception)
+https://github.com/Open-Cascade-SAS/OCCT
+
+The WebAssembly binary is unmodified from npm occt-import-js@0.0.23.
+The accompanying JS loader was adapted on 2027-01-01 to use closures for
+the Embind and Emval call wrappers, avoiding runtime JavaScript compilation.
+The source revision above includes the OCCT submodule and Emscripten scripts.
+To replace the library, put the rebuilt occt-import-js.js and occt-import-js.wasm
+in tools/configurator/static/occt and rebuild the offline page if needed.
+License texts are supplied in license.occt-import-js.txt and license.occt.txt.
+
+Open CASCADE exception (version 1.0) to GNU LGPL version 2.1.
+
+The object code (i.e. not a source) form of a "work that uses the Library"
+can incorporate material from a header file that is part of the Library.
+As a special exception to the GNU Lesser General Public License version 2.1,
+you may distribute such object code incorporating material from header files
+provided with the Open CASCADE Technology libraries (including code of CDL
+generic classes) under terms of your choice, provided that you give
+prominent notice in supporting documentation to this code that it makes use
+of or is based on facilities provided by the Open CASCADE Technology software.

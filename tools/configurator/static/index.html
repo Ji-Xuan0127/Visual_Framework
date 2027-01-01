@@ -268,42 +268,41 @@
  <p id="driveError" class="hint" role="alert"></p>
  <div class="actions"><button data-close>取消</button><button class="primary" id="createWheels">添加并绑定</button></div>
 </dialog>
-<dialog id="stlDialog" aria-labelledby="stlTitle">
- <div class="row spread"><h2 id="stlTitle">导入 STL 自动测量</h2><button data-close>关闭</button></div>
- <p class="hint">模型只在本机浏览器解析，不上传。请导出包含完整轮组的底盘，最多 10 万个三角面、32 MiB。</p>
+<dialog id="stepDialog" aria-labelledby="stepTitle">
+ <div class="row spread"><h2 id="stepTitle">导入 STEP 自动测量</h2><button data-close>关闭</button></div>
+ <p class="hint">模型只在本机浏览器解析，不上传。支持 .step 和 .stp，最大 128 MiB，文件单位自动换算为毫米。请尽量保留独立车轮实体，大装配建议先移除紧固件。</p>
  <div class="row wrap">
-  <label class="field file-field">底盘模型<input type="file" id="stlFile" accept=".stl"></label>
-  <label class="field">模型单位<select id="stlUnit"><option>mm</option><option>m</option><option>inch</option></select></label>
-  <label class="field">竖直轴 (+Up)<select id="stlUp"><option>Z</option><option>Y</option><option>X</option></select></label>
+  <label class="field file-field">底盘模型<input type="file" id="stepFile" accept=".step,.stp"></label>
+  <label class="field">竖直轴 (+Up)<select id="stepUp"><option>Z</option><option>Y</option><option>X</option></select></label>
  </div>
- <p id="stlError" role="alert"></p>
- <div id="stlWorkspace" hidden>
-  <div class="row wrap spread"><span id="stlInfo" class="muted"></span>
-   <label class="check"><input type="checkbox" id="stlFront">切换主视图</label>
-   <label class="check"><input type="checkbox" id="stlManual">手动两点量测 / 输入实测值</label>
+ <p id="stepError" role="alert"></p>
+ <div id="stepWorkspace" hidden>
+  <div class="row wrap spread"><span id="stepInfo" class="muted"></span>
+   <label class="check"><input type="checkbox" id="stepFront">切换主视图</label>
+   <label class="check"><input type="checkbox" id="stepManual">手动两点量测 / 输入实测值</label>
   </div>
   <div class="views">
-   <div><h3 id="stlTopHint"></h3><canvas id="stlTop" width="900" height="500" aria-labelledby="stlTopHint"></canvas></div>
-   <div><h3 id="stlSideHint"></h3><canvas id="stlSide" width="900" height="500" aria-labelledby="stlSideHint"></canvas></div>
+   <div><h3 id="stepTopHint"></h3><canvas id="stepTop" width="900" height="500" aria-labelledby="stepTopHint"></canvas></div>
+   <div><h3 id="stepSideHint"></h3><canvas id="stepSide" width="900" height="500" aria-labelledby="stepSideHint"></canvas></div>
   </div>
-  <div id="stlSelect">
-   <div class="row wrap"><b id="stlCount"></b><small>按编号显示估算外径与中心高度，单位 mm</small>
-    <span class="fill"></span><button id="stlReset">恢复自动选择</button></div>
-   <div id="stlParts"></div>
+  <div id="stepSelect">
+   <div class="row wrap"><b id="stepCount"></b><small>按编号显示估算外径与中心高度，单位 mm</small>
+    <span class="fill"></span><button id="stepReset">恢复自动选择</button></div>
+   <div id="stepParts"></div>
    <p class="hint">以俯视最窄方向估计轮轴，取轮面径向距离的 98% 分位估算外径，各轮取平均。小辊子可能带来 0.5～2 mm 或更大偏差，请核对实物。</p>
   </div>
-  <div id="stlMeasure" hidden>
+  <div id="stepMeasure" hidden>
    <div class="row wrap">
-    <label class="field">俯视量测<select id="stlKind"></select></label>
-    <label class="field">轮心距 · mm<input type="number" step="any" min="0" id="stlSpacing"></label>
-    <label class="field">轮子外径 · mm<input type="number" step="any" min="0" id="stlDiameter"></label>
+    <label class="field">俯视量测<select id="stepKind"></select></label>
+    <label class="field">轮心距 · mm<input type="number" step="any" min="0" id="stepSpacing"></label>
+    <label class="field">轮子外径 · mm<input type="number" step="any" min="0" id="stepDiameter"></label>
    </div>
    <p class="hint">在两幅图中各点两次，第三次点击重新取点。也可直接输入毫米值。侧视图建议竖直取轮顶与轮底。</p>
   </div>
-  <div id="stlResult" aria-live="polite"><b id="stlValues"></b><div id="stlSymmetry"></div><div id="stlSpeed"></div></div>
-  <p id="stlWarning" role="status"></p><p id="stlRange" role="alert"></p>
+  <div id="stepResult" aria-live="polite"><b id="stepValues"></b><div id="stepSymmetry"></div><div id="stepSpeed"></div></div>
+  <p id="stepWarning" role="status"></p><p id="stepRange" role="alert"></p>
  </div>
- <div class="actions"><button data-close>取消</button><button id="stlApply" class="primary" disabled>确认回填</button></div>
+ <div class="actions"><button data-close>取消</button><button id="stepApply" class="primary" disabled>确认回填</button></div>
 </dialog>
 <dialog id="newDialog">
  <div class="row spread"><h2>新建工程</h2>
@@ -329,7 +328,7 @@
 <script src="/geometry.js"></script>
 <!-- PAGES_ASSETS -->
 <script src="/drawing.js"></script>
-<script src="/stl_import.js"></script>
+<script src="/step_import.js"></script>
 <script src="/deployment.js"></script>
 <script src="/workspace.js"></script>
 <script>

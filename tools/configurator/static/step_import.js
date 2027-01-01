@@ -1,78 +1,12 @@
-/* STL 只留在浏览器内。解析、分件与测量均不访问 DOM，Node 测试共用。 */
+/* STEP 实体已由后台线程转换到毫米坐标。纯几何函数与 Node 测试共用。 */
 (function () {
 "use strict";
 
-const MAX_FACES=100000, MAX_BYTES=32*1024*1024;
-const tooLarge="模型超过 10 万个三角面或 32 MiB，请简化网格或仅导出底板与车轮。";
+const MAX_BYTES=128*1024*1024;
 const axisOrder={Z:[0,1,2],Y:[2,0,1],X:[1,2,0]};
-const units={mm:1,m:1000,inch:25.4};
 const mean=a=>a.reduce((x,y)=>x+y,0)/a.length;
 const length=(a,b)=>Math.hypot(a.cx-b.cx,a.cy-b.cy);
 const convert=(kind,mm)=>mm/(kind==="triangle"?Math.sqrt(3):kind==="adjacent"?Math.SQRT2:2);
-
-function parseSTL(buffer) {
-  const bytes=ArrayBuffer.isView(buffer)?
-    new Uint8Array(buffer.buffer,buffer.byteOffset,buffer.byteLength):new Uint8Array(buffer);
-  if (!bytes.length) throw Error("STL 文件为空。");
-  if (bytes.length>MAX_BYTES) throw Error(tooLarge);
-  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.length);
-  const count=bytes.length>=84?view.getUint32(80,true):0;
-  const badVertex="顶点坐标非法，不能含 NaN、Infinity 或超出浮点范围的数值。";
-  // 二进制 STL 的 80 字节头也可能以 solid 开始，优先检查精确记录长度。
-  if (bytes.length===84+count*50) {
-    if (!count) throw Error("二进制 STL 三角面数量为零。");
-    if (count>MAX_FACES) throw Error(tooLarge);
-    const coords=new Float64Array(count*9);
-    for (let i=0;i<count;i++) {
-      for (let j=0;j<9;j++) {
-        const x=view.getFloat32(84+i*50+12+j*4,true);
-        if (!Number.isFinite(x)) throw Error(badVertex);
-        coords[i*9+j]=x;
-      }
-    }
-    return {format:"Binary",count,coords};
-  }
-  const decoder=new TextDecoder();
-  if (bytes.includes(0) || !/^\s*solid\b/i.test(decoder.decode(bytes.subarray(0,256))))
-    throw Error("STL 格式错误、文件截断或二进制三角面数量与长度不符。");
-
-  // 逐词检查 facet，避免只用顶点正则把残缺的三角面当成完整零件。
-  const text=decoder.decode(bytes), words=/\S+/g, coords=[];
-  const next=()=>words.exec(text)?.[0].toLowerCase();
-  const expect=word=>{
-    if (next()!==word) throw Error("ASCII STL 格式错误或文件截断，缺少 "+word+"。");
-  };
-  function number() {
-    const s=next();
-    if (!s || !/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/.test(s) ||
-        !Number.isFinite(Math.fround(Number(s)))) throw Error(badVertex);
-    return Number(s);
-  }
-  function skipName() {
-    while (words.lastIndex<text.length && !/[\r\n]/.test(text[words.lastIndex])) words.lastIndex++;
-  }
-  let token=next();
-  while (token==="solid") {
-    skipName();
-    while ((token=next())==="facet") {
-      if (coords.length>=MAX_FACES*9) throw Error(tooLarge);
-      expect("normal");
-      number();number();number();
-      expect("outer");expect("loop");
-      for (let i=0;i<3;i++) {
-        expect("vertex");
-        coords.push(number(),number(),number());
-      }
-      expect("endloop");expect("endfacet");
-    }
-    if (token!=="endsolid") throw Error("ASCII STL 已截断或缺少 endsolid。");
-    skipName();
-    token=next();
-  }
-  if (token) throw Error("ASCII STL 末尾含非法数据。");
-  if (!coords.length) throw Error("ASCII STL 没有三角面。");
-  return {format:"ASCII",count:coords.length/9,coords:Float64Array.from(coords)};
-}
 
 function bounds(points) {
   const lo=[Infinity,Infinity,Infinity], hi=[-Infinity,-Infinity,-Infinity];
@@ -82,54 +16,6 @@ function bounds(points) {
   }
   const size=hi.map((v,k)=>v-lo[k]);
   return {lo,hi,size,span:Math.max(...size)};
-}
-
-// 一次焊点即可。切换单位或上轴仅变换唯一顶点，无须再次解析文件。
-function splitMeshes({coords,count}) {
-  const vertices=[], ids=new Map(), parent=new Int32Array(count);
-  const root=i=>{
-    while (parent[i]!==i) {
-      parent[i]=parent[parent[i]];
-      i=parent[i];
-    }
-    return i;
-  };
-  let scale=0;
-  for (let k=0;k<3;k++) {
-    let low=Infinity,high=-Infinity;
-    for (let j=k;j<coords.length;j+=3) {
-      low=Math.min(low,coords[j]);
-      high=Math.max(high,coords[j]);
-    }
-    scale=Math.max(scale,high-low);
-  }
-  if (!scale) throw Error("模型跨度为零，请检查顶点。");
-  const grid=scale*1e-6;
-  for (let i=0;i<count;i++) {
-    parent[i]=i;
-    for (let j=i*9;j<i*9+9;j+=3) {
-      const p=[coords[j],coords[j+1],coords[j+2]];
-      const key=p.map(v=>Math.round(v/grid)).join(",");
-      const owner=ids.get(key);
-      if (owner===undefined) {
-        ids.set(key,i);
-        vertices.push({p,i});
-      } else parent[root(i)]=root(owner);
-    }
-  }
-  const groups=new Map();
-  for (const {p,i} of vertices) {
-    const id=root(i);
-    if (!groups.has(id)) groups.set(id,[]);
-    groups.get(id).push(p);
-  }
-  // 仅去掉相对模型极小的孤立碎片，单一连通体也要保留用于手测。
-  const meshes=[];
-  for (const group of groups.values()) {
-    if (group.length>=3 && bounds(group).span>=scale*0.001) meshes.push(group);
-  }
-  if (!meshes.length) throw Error("没有可测量的连通体，请检查网格尺寸。");
-  return meshes;
 }
 
 // 轮轴应水平。搜索俯视最窄投影估算轴向，垂直于它的水平线为滚动方向。
@@ -213,12 +99,12 @@ function detectWheels(parts,box,count=4) {
   return selected;
 }
 
-function analyze(meshes,unit="mm",up="Z",count=4) {
-  const axes=axisOrder[up], factor=units[unit];
-  const parts=meshes.map((mesh,i)=>fitWheel(mesh.map(p=>axes.map(k=>p[k]*factor)),i));
+function analyze(meshes,up="Z",count=4) {
+  const axes=axisOrder[up];
+  const parts=meshes.map((mesh,i)=>fitWheel(mesh.map(p=>axes.map(k=>p[k])),i));
   const box=bounds(parts.flatMap(p=>[p.box.lo,p.box.hi]));
   const selected=detectWheels(parts,box,count);
-  return {unit,parts,box,selected,manual:parts.length<count,geometry:geometry(selected,count)};
+  return {parts,box,selected,manual:parts.length<count,geometry:geometry(selected,count)};
 }
 
 function checkGeometry(g,spec) {
@@ -323,12 +209,11 @@ function draw(canvas,model,selected,g,axis,marks,manual,front) {
 function open(spec,speed,apply,chassis={}) {
   const triangle=chassis.layout==="omni3", count=triangle?3:4;
   const square=!triangle && (chassis.mount_angle_rad??Math.PI/4)===Math.PI/4;
-  const $=id=>document.getElementById("stl"+id);
-  const dialog=$("Dialog"), file=$("File"), unit=$("Unit"), up=$("Up"), manual=$("Manual");
+  const $=id=>document.getElementById("step"+id);
+  const dialog=$("Dialog"), file=$("File"), up=$("Up"), manual=$("Manual");
   const spacing=$("Spacing"), diameter=$("Diameter"), list=$("Parts");
-  let meshes,parsed,model,selected,marks,measured,values,request=0;
+  let parsed,model,selected,marks,values,worker;
   file.value="";
-  unit.value="mm";
   up.value="Z";
   $("Front").checked=false;
   $("Kind").innerHTML=triangle?'<option value="triangle">等边三角形边长</option>':
@@ -339,9 +224,9 @@ function open(spec,speed,apply,chassis={}) {
 
   function refresh() {
     const warnings=[], g=manual.checked?null:geometry([...selected],count);
-    if (model.box.span<5 && unit.value==="mm") warnings.push("整体跨度小于 5 mm，可能按米导出，请尝试 m。");
+    if (model.box.span<5) warnings.push("整体跨度小于 5 mm，请检查 CAD 导出单位。");
     if (manual.checked) {
-      warnings.push(model.parts.length===1?"模型为单一连通体，请量测轮心距和外径。":"手动量测无法校验对称性，请核对轮位和安装角。");
+      warnings.push(model.parts.length===1?"模型只有一个实体，请量测轮心距和外径。":"手动量测无法校验对称性，请核对轮位和安装角。");
     } else if (!g) {
       warnings.push("请选择 "+count+" 个轮子。若轮子与车架相连或辊子分散，请改用手动量测。");
     } else {
@@ -413,8 +298,7 @@ function open(spec,speed,apply,chassis={}) {
         if (pair.length===2) pair.length=0;
         pair.push(pos);
         const field=axis===1?spacing:diameter;
-        measured[axis]=pair.length===2?Math.hypot(pos[0]-pair[0][0],pos[1]-pair[0][1])/view.zoom/units[model.unit]:null;
-        field.value=measured[axis]===null?"":fmt(measured[axis]*units[model.unit]);
+        field.value=pair.length===2?fmt(Math.hypot(pos[0]-pair[0][0],pos[1]-pair[0][1])/view.zoom):"";
         redraw();
       };
     }
@@ -438,7 +322,7 @@ function open(spec,speed,apply,chassis={}) {
         input.value=p.id;
         input.checked=selected.has(p);
         input.onchange=()=>toggle(p);
-        label.append(input,"#"+(p.id+1)+"　Ø "+fmt(2*p.radius)+" · 高 "+fmt(p.cz));
+        label.append(input,"#"+(p.id+1)+" "+parsed.names[p.id]+"　Ø "+fmt(2*p.radius)+" · 高 "+fmt(p.cz));
         list.append(label);
       }
       if (index<model.parts.length) {
@@ -450,61 +334,75 @@ function open(spec,speed,apply,chassis={}) {
     }
     more();
   }
-  function rebuild(event) {
-    if (!meshes) return;
-    const scaleOnly=event?.target===unit;
-    model=analyze(meshes,unit.value,up.value,count);
+  function rebuild() {
+    if (!parsed) return;
+    model=analyze(parsed.meshes,up.value,count);
     model.outlines=[];
-    const axes=axisOrder[up.value], coords=parsed.coords;
-    for (let i=0;i<parsed.count;i+=Math.ceil(parsed.count/12000)) {
-      model.outlines.push([0,3,6].map(offset=>axes.map(k=>coords[i*9+offset+k]*units[unit.value])));
+    const axes=axisOrder[up.value], coords=parsed.outlines;
+    for (let i=0;i<coords.length;i+=9) {
+      model.outlines.push([0,3,6].map(offset=>axes.map(k=>coords[i+offset+k])));
     }
-    if (scaleOnly) {
-      // 画布等比例缩放，点位不变。手输值已经是毫米，不参与模型单位换算。
-      selected=new Set([...selected].map(p=>model.parts[p.id]));
-      if (measured[1]!=null) spacing.value=fmt(measured[1]*units[model.unit]);
-      if (measured[2]!=null) diameter.value=fmt(measured[2]*units[model.unit]);
-    } else {
-      selected=new Set(model.selected);
-      marks={1:[],2:[]};
-      measured={};
-      spacing.value=diameter.value="";
-      manual.checked=model.manual;
-    }
+    selected=new Set(model.selected);
+    marks={1:[],2:[]};
+    spacing.value=diameter.value="";
+    manual.checked=model.manual;
     manual.disabled=model.parts.length===1;
-    $("Info").textContent=parsed.format+" · "+parsed.count+" 面 · "+model.parts.length+" 件 · 整体 "+
+    $("Info").textContent="STEP · "+parsed.count+" 个三角面 · "+model.parts.length+" 件 · 整体 "+
       model.box.size.map(fmt).join(" × ")+" mm";
     $("Workspace").hidden=false;
     populate();
     redraw();
   }
-  unit.onchange=up.onchange=rebuild;
+  up.onchange=rebuild;
   $("Front").onchange=()=>{marks[2]=[];redraw();};
   manual.onchange=redraw;
   $("Kind").onchange=refresh;
   $("Reset").onclick=()=>{selected=new Set(model.selected);redraw();};
-  spacing.oninput=()=>{marks[1]=[];measured[1]=null;redraw();};
-  diameter.oninput=()=>{marks[2]=[];measured[2]=null;redraw();};
-  file.onchange=async()=>{
-    const current=++request, source=file.files[0];
-    meshes=parsed=model=values=selected=null;
+  spacing.oninput=()=>{marks[1]=[];redraw();};
+  diameter.oninput=()=>{marks[2]=[];redraw();};
+  function stopWorker() {
+    worker?.terminate();
+    worker=null;
+  }
+  file.onchange=()=>{
+    stopWorker();
+    const source=file.files[0];
+    parsed=model=values=selected=null;
     $("Top").onclick=$("Side").onclick=null;
     list.replaceChildren();
     $("Workspace").hidden=true;
     $("Apply").disabled=true;
-    $("Error").textContent=source?"正在读取并拆分零件…":"";
+    $("Error").textContent="";
     if (!source) return;
+    const fail=message=>{
+      stopWorker();
+      $("Error").textContent="无法读取 STEP。"+message;
+    };
+    if (!/\.ste?p$/i.test(source.name)) return fail("请选择 .step 或 .stp 文件。");
+    if (!source.size) return fail("文件为空。");
+    if (source.size>MAX_BYTES) return fail("模型超过 128 MiB，请简化装配或仅导出底板与车轮。");
+    $("Error").textContent="正在加载 STEP 解析器…";
     try {
-      if (source.size>MAX_BYTES) throw Error(tooLarge);
-      const buffer=await source.arrayBuffer();
-      if (current!==request || !dialog.open) return;
-      parsed=parseSTL(buffer);
-      meshes=splitMeshes(parsed);
-      rebuild();
-      $("Error").textContent="";
-    } catch (err) {
-      if (current===request) $("Error").textContent="无法读取 STL。"+err.message;
-    }
+      // 本地和 Pages 按需加载同源脚本，单文件版从内嵌内容创建后台线程。
+      const inline=document.getElementById("stepWorkerSource");
+      const url=inline?URL.createObjectURL(new Blob([inline.textContent],{type:"text/javascript"})):null;
+      try { worker=new Worker(url || "step_worker.js"); }
+      finally { if (url) URL.revokeObjectURL(url); }
+      const current=worker;
+      worker.onerror=()=>{
+        if (worker===current) fail("解析器加载或运行失败，请检查浏览器支持与可用内存。");
+      };
+      worker.onmessage=({data})=>{
+        if (worker!==current || !dialog.open) return;
+        if (data.status) { $("Error").textContent=data.status; return; }
+        if (data.error) return fail(data.error);
+        stopWorker();
+        parsed=data;
+        $("Error").textContent="";
+        rebuild();
+      };
+      worker.postMessage(source);
+    } catch (err) { fail(err.message); }
   };
   $("Apply").onclick=()=>{
     if (!values || !dialog.open) return;
@@ -512,8 +410,8 @@ function open(spec,speed,apply,chassis={}) {
     apply(values);
   };
   dialog.onclose=()=>{
-    request++;
-    meshes=parsed=model=selected=null;
+    stopWorker();
+    parsed=model=selected=null;
     $("Top").onclick=$("Side").onclick=null;
     list.replaceChildren();
     file.value="";
@@ -521,7 +419,7 @@ function open(spec,speed,apply,chassis={}) {
   dialog.showModal();
 }
 
-const api={parseSTL,splitMeshes,analyze,fitWheel,detectWheels,geometry,convert,checkGeometry,open};
+const api={analyze,fitWheel,detectWheels,geometry,convert,checkGeometry,open};
 if (typeof module!=="undefined" && module.exports) module.exports=api;
-else window.StlImport=api;
+else window.StepImport=api;
 })();

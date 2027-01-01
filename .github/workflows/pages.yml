@@ -24,6 +24,7 @@ jobs:
           python3 -m venv build/venv
           build/venv/bin/python -m pip install Jinja2==3.1.6
           npm install --ignore-scripts --no-audit --no-fund --prefix build/pages-check fflate@0.8.2
+          node --disallow-code-generation-from-strings --test tools/configurator/tests/test_step_import.js
           build/venv/bin/python tools/configurator/tests/check_pages.py
           build/venv/bin/python tools/configurator/pages/build.py
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1

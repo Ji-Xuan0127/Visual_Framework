@@ -315,20 +315,20 @@ dialog::backdrop {background:#10263468;backdrop-filter:blur(2px)}
 dialog h2 {font-size:18px}
 dialog p, dialog .field {margin:15px 0}
 .actions {display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
-#stlDialog {width:min(950px,96vw)}
-#stlDialog :is(.field,p) {margin:6px 0}
-#stlDialog .row>.field {flex:1;min-width:100px}
-#stlDialog .row>.file-field {flex:3;min-width:min(240px,100%)}
-#stlDialog .views {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(310px,100%),1fr));gap:12px;margin:10px 0}
-#stlDialog canvas {width:100%;display:block;background:var(--soft);border-radius:9px;cursor:crosshair}
-#stlDialog .views h3 {margin-bottom:5px}
-#stlParts {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(195px,100%),1fr));gap:4px;
+#stepDialog {width:min(950px,96vw)}
+#stepDialog :is(.field,p) {margin:6px 0}
+#stepDialog .row>.field {flex:1;min-width:100px}
+#stepDialog .row>.file-field {flex:3;min-width:min(240px,100%)}
+#stepDialog .views {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(310px,100%),1fr));gap:12px;margin:10px 0}
+#stepDialog canvas {width:100%;display:block;background:var(--soft);border-radius:9px;cursor:crosshair}
+#stepDialog .views h3 {margin-bottom:5px}
+#stepParts {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(195px,100%),1fr));gap:4px;
   max-height:115px;overflow:auto;margin:6px 0}
-#stlParts label {display:flex;gap:6px;align-items:center;font-size:12px;border-radius:6px;padding:5px}
-#stlParts label:has(:checked) {background:var(--tint);color:var(--accent)}
-#stlResult {padding:10px 13px;background:var(--tint);color:#105d52;border-radius:8px;margin-top:10px}
-#stlWarning:not(:empty) {padding:7px 10px;border-radius:7px;background:#fff4d9;color:#805006}
-#stlError,#stlRange {color:var(--warn)}
+#stepParts label {display:flex;gap:6px;align-items:center;font-size:12px;border-radius:6px;padding:5px}
+#stepParts label:has(:checked) {background:var(--tint);color:var(--accent)}
+#stepResult {padding:10px 13px;background:var(--tint);color:#105d52;border-radius:8px;margin-top:10px}
+#stepWarning:not(:empty) {padding:7px 10px;border-radius:7px;background:#fff4d9;color:#805006}
+#stepError,#stepRange {color:var(--warn)}
 #logDialog {width:min(910px,95vw)}
 pre {font:13px/1.55 var(--mono);background:#11262e;color:#d4eee9;padding:16px;border-radius:10px;
   white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;max-height:60vh}
