@@ -471,3 +471,214 @@ button.expand:hover:not(:disabled) {background:none;color:var(--accent)}
 }
 @media(max-height:730px) {#boardArt {display:none}}
 @media(prefers-reduced-motion:reduce) {* {transition:none!important}}
+
+/* RoboForge flat light theme
+   视觉目标是清晰、克制和低装饰。配置交互保持原有结构。 */
+:root {
+  color-scheme: light;
+  --ink:#1d1d1f;
+  --sub:#515154;
+  --muted:#86868b;
+  --line:#d2d2d7;
+  --soft:#f5f5f7;
+  --accent:#0071e3;
+  --accent-strong:#0066cc;
+  --tint:#eef6ff;
+  --green:#248a3d;
+  --warn:#d70015;
+  --radius:16px;
+  --pad:20px;
+  --gap:16px;
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","Segoe UI","PingFang SC","Microsoft YaHei UI",sans-serif;
+  color:var(--ink);
+  background:#f5f5f7;
+}
+body {
+  background:#f5f5f7;
+}
+button {
+  background:#fff;
+  border-color:var(--line);
+  border-radius:10px;
+  box-shadow:none;
+  font-weight:500;
+}
+button:hover:not(:disabled) {
+  background:#f5f5f7;
+  border-color:#b8b8bd;
+  box-shadow:none;
+}
+button.primary,
+button.primary:hover:not(:disabled) {
+  background:var(--accent);
+  border-color:var(--accent);
+  color:#fff;
+  box-shadow:none;
+}
+button.bare:not(:disabled):hover {
+  background:#eef6ff;
+  color:var(--accent);
+}
+:focus-visible {
+  outline:3px solid #0071e333;
+  outline-offset:2px;
+}
+input:not([type=checkbox]),select,textarea {
+  background:#fbfbfd;
+  border-color:var(--line);
+  border-radius:10px;
+}
+input:not([type=checkbox]):hover:enabled,select:hover:enabled,textarea:hover:enabled {
+  border-color:#a1a1a6;
+}
+input:not([type=checkbox]):focus,textarea:focus,select:focus {
+  border-color:var(--accent);
+  box-shadow:0 0 0 4px #0071e31f;
+}
+input:is([readonly],:disabled),textarea[readonly],select:disabled {
+  background:#f5f5f7;
+  color:#6e6e73;
+}
+.sidebar {
+  background:#f5f5f7;
+  color:#515154;
+  border-right:1px solid var(--line);
+  box-shadow:none;
+  padding-inline:12px;
+}
+.brand {
+  color:var(--ink);
+  border-bottom:1px solid var(--line);
+}
+.brand:after {display:none}
+.brand strong {
+  color:var(--ink);
+  text-shadow:none;
+}
+.sidebar h3 {
+  color:var(--muted);
+  letter-spacing:.7px;
+}
+.sidebar button {
+  color:#515154;
+  border-radius:10px;
+}
+.sidebar button:hover:not(:disabled) {
+  color:var(--ink);
+  background:#e8e8ed;
+}
+.sidebar nav button[aria-current=page] {
+  background:var(--accent);
+  color:#fff;
+  box-shadow:none;
+}
+.sidebar nav button[aria-current=page]:before {display:none}
+#navMotors {
+  background:#e8e8ed;
+  color:#515154;
+}
+.can-nav {border-top-color:var(--line)}
+#busLinks i {background:#a1a1a6}
+#busLinks span {color:var(--muted)}
+#busLinks svg {color:var(--muted)}
+.board-info strong {color:var(--ink)}
+.board-info span {color:var(--muted)}
+#help {border-top-color:var(--line)}
+#help kbd {color:var(--sub);background:#fff;border-color:var(--line)}
+header {
+  background:#fffffff2;
+  border-bottom:1px solid var(--line);
+  box-shadow:none;
+  backdrop-filter:blur(20px);
+}
+header .board {
+  color:var(--sub);
+  background:#f5f5f7;
+  border:0;
+}
+.separator {background:var(--line)}
+.dot {background:#34c759;box-shadow:0 0 0 4px #34c7591a}
+.status {
+  color:#248a3d;
+  background:#eef8f0;
+  border-color:#d6eed9;
+}
+main.shell {padding-top:24px}
+.titlebar h2:before {
+  background:var(--accent);
+  box-shadow:none;
+}
+.panel,.motor,.blank {
+  background:#fff;
+  border-color:var(--line);
+  box-shadow:none;
+}
+.panel:hover,.motor:hover {
+  border-color:#b8b8bd;
+  box-shadow:none;
+}
+.panel-title {background:#fff}
+.section {border-top-color:#e5e5ea}
+.layout-bar button {
+  background:#fff;
+  border-color:var(--line);
+  border-radius:12px;
+  box-shadow:none;
+}
+.layout-bar button:hover:not(:disabled) {
+  background:#f5f9ff;
+  border-color:#7db4ec;
+  transform:none;
+  box-shadow:none;
+}
+.layout-bar button[aria-pressed=true] {
+  background:#eef6ff;
+  border-color:var(--accent);
+  box-shadow:0 0 0 1px var(--accent) inset;
+}
+.drawing {
+  background-color:#fbfbfd;
+  background-image:linear-gradient(#0071e30d 1px,transparent 1px),linear-gradient(90deg,#0071e30d 1px,transparent 1px);
+  background-size:24px 24px;
+  border-block-color:#e5e5ea;
+}
+.drawing .assembly,.drawing .draw-wheel {filter:none}
+.parameters .primary {
+  background:#eef6ff;
+  border-color:#cfe5ff;
+  color:var(--accent);
+}
+.parameters .primary:hover:not(:disabled) {
+  background:#e2f0ff;
+  border-color:#9bc8f4;
+}
+.plans>div {background:#f5f5f7}
+.guide {
+  background:#eef6ff;
+  border-color:#d5e8ff;
+  color:#245e9e;
+}
+.wheel-row:focus-within {background:#eef6ff;box-shadow:0 0 0 5px #eef6ff}
+.ports label {background:#f5f5f7;border-color:#e5e5ea}
+.ports label:has(input:checked) {background:#eef6ff;border-color:#b9d9f8}
+.bus {background:#fff;box-shadow:none}
+.bus.active,.bus:hover:not(:disabled) {background:var(--pale);box-shadow:none}
+.bus.off {background:#f5f5f7}
+.signal:has(input:checked) {background:#eef6ff;border-color:#b9d9f8}
+.address {background:#f5f5f7}
+dialog {
+  border-color:var(--line);
+  box-shadow:0 20px 60px #1d1d1f24;
+}
+dialog::backdrop {background:#1d1d1f52;backdrop-filter:blur(4px)}
+#stepDialog canvas {background:#f5f5f7}
+#stepResult {background:#eef8f0;color:#248a3d}
+#stepWarning:not(:empty) {background:#fff4d6;color:#8a5a00}
+#toast {background:#1d1d1f;box-shadow:0 12px 34px #1d1d1f2e}
+.motor.open {border-color:#b8b8bd;box-shadow:none}
+.motor-body {border-top-color:#e5e5ea}
+.motor-icon {background:var(--pale)}
+#moduleGrid .section {background:#fff;border-color:var(--line)}
+#checks h3 {color:#248a3d}
+#checks.invalid h3 {color:var(--warn)}
+.issues button {background:#fff2f0;color:var(--warn);border-color:#ffd6d1}
