@@ -166,7 +166,7 @@ def build(payload: Build):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="DM-MC02 本地配置器")
+    parser = argparse.ArgumentParser(description="RoboForge · DM-MC02 本地配置器")
     parser.add_argument("--port", default=8765, type=int)
     parser.add_argument("--open", action="store_true", help="启动成功后打开浏览器")
     args = parser.parse_args()

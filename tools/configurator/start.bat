@@ -23,7 +23,7 @@ if errorlevel 1 (
     "%PY%" -m pip install --disable-pip-version-check -r requirements.txt
     if errorlevel 1 goto failed
 )
-echo DM-MC02   http://127.0.0.1:8765/   Ctrl+C to stop
+echo RoboForge · DM-MC02   http://127.0.0.1:8765/   Ctrl+C to stop
 set "OPEN=--open"
 if /i "%~1"=="--no-browser" set "OPEN="
 "%PY%" server.py %OPEN%

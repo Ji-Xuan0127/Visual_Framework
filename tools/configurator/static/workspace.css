@@ -1,18 +1,20 @@
-/* DM-MC02 desktop configurator */
+/* RoboForge · DM-MC02 desktop configurator */
 :root {
   color-scheme:light;
-  --ink:#16243c; --sub:#4f617c; --muted:#647692; --line:#e0e6ef; --soft:#f5f8fc;
-  --accent:#235ee7; --tint:#eff5ff; --green:#00835f; --warn:#bc3e30;
+  --ink:#16243c; --sub:#4f617c; --muted:#647692; --line:#dfe6f0; --soft:#f5f8fc;
+  --accent:#235ee7; --accent-strong:#174dcc; --tint:#eff5ff; --green:#00835f; --warn:#bc3e30;
   --radius:14px; --pad:20px; --gap:18px;
   --sidebar:214px; --output:300px; --bar:68px; --gutter:clamp(20px,2vw,36px);
   --mono:"SFMono-Regular",Consolas,"Liberation Mono",monospace;
   font:14px/1.5 "Segoe UI","PingFang SC","Microsoft YaHei UI","Noto Sans CJK SC",sans-serif;
-  color:var(--ink); background:#f3f6fb; font-variant-numeric:tabular-nums;
+  color:var(--ink); background:#eef3f9; font-variant-numeric:tabular-nums;
 }
 * {box-sizing:border-box}
 [hidden] {display:none!important}
 body,h1,h2,h3,p {margin:0}
-body {margin-left:var(--sidebar);min-width:864px}
+body {margin-left:var(--sidebar);min-width:864px;background:
+  radial-gradient(circle at 78% -12%,#dce9ff 0,transparent 30%),
+  linear-gradient(180deg,#f6f9fd 0,var(--soft) 42%,#eef3f9 100%)}
 button,input,select,textarea {color:inherit;font:inherit;min-width:0}
 button,select,summary,label:has(input[type=checkbox]) {cursor:pointer}
 button {
@@ -76,20 +78,29 @@ summary::marker {color:#7e90aa}
 .can3 {--bus:#8551b8;--pale:#f4eeff;--led:#b087f6}
 
 /* 固定导航与工程操作 */
-.sidebar {position:fixed;inset:0 auto 0 0;width:var(--sidebar);background:#111f38;color:#c1cee4;
-  padding:0 14px;display:flex;flex-direction:column;overflow:auto;scrollbar-width:thin;z-index:3}
-.brand {min-height:var(--bar);gap:8px;color:white;white-space:nowrap;padding:0 6px}
+.sidebar {position:fixed;inset:0 auto 0 0;width:var(--sidebar);background:
+  linear-gradient(180deg,#0d1c35 0%,#13294b 58%,#10213d 100%);color:#c1cee4;
+  border-right:1px solid #ffffff12;padding:0 14px;display:flex;flex-direction:column;overflow:auto;
+  scrollbar-width:thin;z-index:3;box-shadow:8px 0 28px #0b1c3514}
+.brand {position:relative;min-height:var(--bar);gap:8px;color:white;white-space:nowrap;padding:0 6px}
+.brand:after {content:"";position:absolute;left:6px;right:6px;bottom:0;height:1px;
+  background:linear-gradient(90deg,#5c9bff88,transparent)}
 .brand svg {width:32px;height:32px;stroke:none}
-.brand strong {font:700 16px "Segoe UI",Arial,sans-serif;letter-spacing:-.6px}
+.brand strong {font:700 17px "Segoe UI",Arial,sans-serif;letter-spacing:-.45px;
+  text-shadow:0 2px 12px #72a9ff35}
 .brand strong span {font-weight:500;letter-spacing:-.55px}
 .sidebar h3 {color:#8798b6;font-size:12px;font-weight:500;letter-spacing:1.3px;margin:24px 13px 12px}
-.sidebar button {color:inherit;background:none;border:0;justify-content:flex-start;width:100%;font-weight:500;gap:12px}
+.sidebar button {position:relative;color:inherit;background:none;border:0;justify-content:flex-start;width:100%;
+  font-weight:500;gap:12px;transition:background-color .14s,color .14s,transform .14s}
 .sidebar button:hover:not(:disabled) {color:white;background:#ffffff0e}
 .sidebar nav {display:grid;gap:5px}
 .sidebar nav h3 {margin-bottom:6px}
 .sidebar nav button {height:44px;border-radius:8px}
 .sidebar nav svg {width:19px;height:19px}
-.sidebar nav button[aria-current=page] {background:#2861e7;color:white;font-weight:600;box-shadow:0 4px 14px #040e2222}
+.sidebar nav button[aria-current=page] {background:linear-gradient(100deg,#2861e7,#315fd1);color:white;font-weight:600;
+  box-shadow:0 6px 18px #040e2242}
+.sidebar nav button[aria-current=page]:before {content:"";position:absolute;left:-14px;top:9px;bottom:9px;width:3px;
+  border-radius:0 3px 3px 0;background:#79b9ff;box-shadow:0 0 12px #79b9ff}
 #navMotors {margin-left:auto;font:12px var(--mono);padding:3px 7px;border-radius:6px;background:#ffffff18}
 .sidebar nav i,#busLinks i,.dot {display:inline-block;border-radius:50%;width:7px;height:7px;flex:none}
 .sidebar nav i {margin-left:auto;background:#48d7ac}
@@ -109,26 +120,32 @@ summary::marker {color:#7e90aa}
 kbd {display:inline-block;font:12px var(--mono);border:1px solid var(--line);border-radius:5px;min-width:21px;
   text-align:center;padding:3px 5px;background:var(--soft);color:var(--sub)}
 #help kbd {margin-left:auto;color:#aab9d3;background:#ffffff08;border-color:#ffffff26}
-header {background:#fff;border-bottom:1px solid var(--line);padding:0 var(--gutter);height:var(--bar);
-  position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between}
+header {background:#ffffffeb;border-bottom:1px solid #dce4ef;padding:0 var(--gutter);height:var(--bar);
+  position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;
+  box-shadow:0 5px 18px #17345f0a;backdrop-filter:blur(12px)}
 header>.row:first-child>svg {color:var(--accent);width:21px;height:21px}
-header .board {font:13px var(--mono);color:var(--muted)}
+header .board {font:12px var(--mono);color:#45618f;background:#f1f5ff;border:1px solid #dbe6fb;
+  border-radius:999px;padding:5px 10px;white-space:nowrap}
 .separator {display:block;width:1px;height:19px;background:var(--line);margin:0 6px}
 .dot {background:#0abc85;box-shadow:0 0 0 4px #e5f8f2}
-.status {font-size:12px;color:var(--sub);margin-right:14px}
+.status {font-size:12px;color:#277158;background:#eefaf5;border:1px solid #cdeee0;border-radius:999px;
+  padding:5px 10px;margin-right:10px}
 header button {font-size:13px;color:#334563}
 main.shell {display:grid;grid-template-columns:minmax(0,1fr) var(--output);gap:var(--gap);
-  padding:24px var(--gutter) 32px;align-items:start;max-width:1800px;margin:auto}
+  padding:28px var(--gutter) 38px;align-items:start;max-width:1800px;margin:auto}
 #work,#work>* {min-width:0}
 .titlebar {height:38px;margin:0 0 18px;gap:16px}
-.titlebar h2 {margin-right:auto;white-space:nowrap}
+.titlebar h2 {display:flex;align-items:center;gap:10px;margin-right:auto;white-space:nowrap}
+.titlebar h2:before {content:"";width:4px;height:23px;border-radius:4px;
+  background:linear-gradient(180deg,#4b8bff,#235ee7);box-shadow:0 3px 10px #235ee744}
 .titlebar .switch {flex-direction:row-reverse;white-space:nowrap}
 #quickAdd,#undoLayout {font-size:13px;color:var(--accent);gap:6px}
 .titlebar button:not([hidden])+.switch {padding-left:20px;border-left:1px solid #d8dfec}
 .panel,.motor,.blank {background:#fff;border:1px solid var(--line);border-radius:var(--radius);
-  box-shadow:0 2px 5px #233c6512;min-width:0}
+  box-shadow:0 3px 12px #233c650d;min-width:0;transition:border-color .16s,box-shadow .16s,transform .16s}
+.panel:hover,.motor:hover {border-color:#cedbeb;box-shadow:0 8px 22px #233c6514}
 .panel+.panel,.panel+.blank {margin-top:var(--gap)}
-.panel-title {padding:0 var(--pad);min-height:54px;gap:9px}
+.panel-title {padding:0 var(--pad);min-height:54px;gap:9px;background:linear-gradient(180deg,#ffffff,#fbfdff)}
 .panel-title>svg {color:var(--accent);width:19px;height:19px}
 .panel-title h3 {margin-right:auto}
 .panel-title button.bare,.measure summary {font-size:13px;color:var(--accent);font-weight:550}
@@ -157,6 +174,8 @@ main.shell {display:grid;grid-template-columns:minmax(0,1fr) var(--output);gap:v
 /* 右栏的生成、增量更新和配置校验 */
 #project {position:sticky;top:calc(var(--bar) + 20px);max-height:calc(100vh - var(--bar) - 32px);
   overflow:auto;scrollbar-width:thin;border-radius:var(--radius);padding-bottom:4px}
+#project>.panel {border-color:#d5e1f3;box-shadow:0 8px 26px #244b8b12}
+#project .panel-title {background:linear-gradient(135deg,#f7faff,#eef4ff)}
 #mode {color:var(--accent);background:var(--tint);font-size:11px;line-height:21px;padding:0 7px;border-radius:5px}
 .output .field {margin-bottom:13px}
 #dest {font-size:12px;color:var(--muted);overflow-wrap:anywhere;display:block;margin:-4px 0 16px}
@@ -192,13 +211,16 @@ main.shell {display:grid;grid-template-columns:minmax(0,1fr) var(--output);gap:v
 /* 布局选择、图纸与快速设置 */
 .layout-bar {display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:10px;margin-bottom:var(--gap)}
 .layout-bar button {font-size:13px;position:relative;min-height:73px;color:var(--sub);gap:9px;
-  padding:8px 5px;border-radius:11px;border-color:#dce4ef;box-shadow:0 1px 3px #112d5908;white-space:nowrap}
+  padding:8px 5px;border-radius:11px;border-color:#dce4ef;box-shadow:0 1px 3px #112d5908;
+  white-space:normal;text-align:center;transition:background-color .14s,border-color .14s,box-shadow .14s,transform .14s}
 .layout-bar svg:first-child {width:33px;height:33px;color:#647895}
 .layout-bar svg:last-child {display:none;position:absolute;right:5px;top:5px;border-radius:50%;
   padding:2px;background:var(--accent);color:#fff;stroke-width:3;width:14px;height:14px}
 .layout-bar button[aria-pressed=true],.layout-bar button:hover:not(:disabled) {
   background:#f0f5ff;color:var(--accent);border-color:#6896f6}
-.layout-bar button[aria-pressed=true] {box-shadow:0 0 0 1px var(--accent) inset;border-color:var(--accent);font-weight:650}
+.layout-bar button:hover:not(:disabled) {transform:translateY(-2px);box-shadow:0 7px 16px #235ee71c}
+.layout-bar button[aria-pressed=true] {box-shadow:0 0 0 1px var(--accent) inset,0 7px 18px #235ee71c;
+  border-color:var(--accent);font-weight:650}
 .layout-bar button[aria-pressed=true] svg {display:block}
 .layout-bar button[aria-pressed=true] svg:first-child {color:var(--accent)}
 .layout-bar button:disabled svg:last-child {display:block;color:var(--muted);background:transparent;padding:0}
