@@ -8,7 +8,7 @@
 #endif
 
 /* 原车接受帧龄恰好为 50 ms 的数据，下一毫秒判为失效。 */
-#if APP_USE_CODEX_REVISE
+#if APP_CHASSIS_DEFAULT
 #define HWT_TIMEOUT_MS 51u
 #else
 #define HWT_TIMEOUT_MS 50u

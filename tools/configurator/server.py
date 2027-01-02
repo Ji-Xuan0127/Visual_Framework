@@ -64,7 +64,10 @@ async def local_only(request: Request, call_next):
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["X-Content-Type-Options"] = "nosniff"
+    # 仅独立 STEP 线程需要编译同源 WASM。主页面与 JSON 接口保持原有策略。
     response.headers["Content-Security-Policy"] = (
+        "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'"
+        if request.url.path == "/step_worker.js" else
         "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; "
         "img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'")
     return response
@@ -81,9 +84,47 @@ def page():
     return FileResponse(HERE / "static/index.html", media_type="text/html")
 
 
+@app.get("/geometry.js")
+def geometry_script():
+    return FileResponse(HERE / "static/geometry.js", media_type="text/javascript")
+
+
+@app.get("/workspace.css")
+def workspace_style():
+    return FileResponse(HERE / "static/workspace.css", media_type="text/css")
+
+
+@app.get("/workspace.js")
+def workspace_script():
+    return FileResponse(HERE / "static/workspace.js", media_type="text/javascript")
+
+
+@app.get("/drawing.js")
+def drawing_script():
+    return FileResponse(HERE / "static/drawing.js", media_type="text/javascript")
+
+
 @app.get("/deployment.js")
 def deployment_script():
     return FileResponse(HERE / "static/deployment.js", media_type="text/javascript")
+
+
+@app.get("/step_import.js")
+def step_script():
+    return FileResponse(HERE / "static/step_import.js", media_type="text/javascript")
+
+
+@app.get("/step_worker.js")
+def step_worker():
+    return FileResponse(HERE / "static/step_worker.js", media_type="text/javascript")
+
+
+@app.get("/occt/{asset}")
+def step_asset(asset: Literal["occt-import-js.js", "occt-import-js.wasm", "license.occt.txt",
+                              "license.occt-import-js.txt", "NOTICE.txt"]):
+    # Windows 注册表中的 .js 类型可能是 text/plain，与 nosniff 冲突。
+    media = {"js": "text/javascript", "wasm": "application/wasm", "txt": "text/plain"}
+    return FileResponse(HERE / "static/occt" / asset, media_type=media[asset.rsplit(".", 1)[1]])
 
 
 @app.get("/api/manifest")
@@ -125,7 +166,7 @@ def build(payload: Build):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="DM-MC02 本地配置器")
+    parser = argparse.ArgumentParser(description="RoboForge · DM-MC02 本地配置器")
     parser.add_argument("--port", default=8765, type=int)
     parser.add_argument("--open", action="store_true", help="启动成功后打开浏览器")
     args = parser.parse_args()

@@ -1,8 +1,8 @@
 #include "tsk_motor.h"
 
 #if APP_MOTOR_COUNT
-#if APP_USE_CODEX_REVISE
-#include "chassis_revise.h"
+#if APP_CHASSIS_DEFAULT
+#include "chassis.h"
 #endif
 #include <math.h>
 #include <stddef.h>
@@ -21,8 +21,8 @@ typedef struct {
 
 static axis_state_t state[AXIS_COUNT];
 
-#if APP_USE_CODEX_REVISE
-static bool is_revise_wheel(motor_axis_t axis)
+#if APP_CHASSIS_DEFAULT
+static bool is_default_chassis_wheel(motor_axis_t axis)
 {
     /* 同一总线的 GM6020 也可能属于第 1 组，必须按实际发送帧区分。 */
     return (unsigned)axis < AXIS_COUNT && motor_configs[axis].kind == MOTOR_DJI &&
@@ -102,9 +102,9 @@ void motor_stop(motor_axis_t axis)
     s->target = 0.0f;
     s->last_raw = 0;
     s->stops_left = STOP_REPEATS;
-#if APP_USE_CODEX_REVISE
+#if APP_CHASSIS_DEFAULT
     /* 原车组在失能时每拍发零，无需重复计数阻挡下一次 SWA 使能。 */
-    if (is_revise_wheel(axis)) {
+    if (is_default_chassis_wheel(axis)) {
         s->stops_left = 0;
     }
 #endif
@@ -370,8 +370,8 @@ static void tick_group(const motor_group_t *group, uint32_t now_ms)
 {
     int32_t raw[4] = {0};
     bool pending = false;
-#if APP_USE_CODEX_REVISE
-    const bool wheels = is_revise_wheel(group->axes[0]);
+#if APP_CHASSIS_DEFAULT
+    const bool wheels = is_default_chassis_wheel(group->axes[0]);
     pending = wheels;
 #endif
     for (unsigned slot = 0; slot < 4; ++slot) {
@@ -380,11 +380,11 @@ static void tick_group(const motor_group_t *group, uint32_t now_ms)
             continue;
         }
         axis_state_t *s = &state[axis];
-#if APP_USE_CODEX_REVISE
+#if APP_CHASSIS_DEFAULT
         if (wheels) {
             /* 整帧在同一个控制周期内产生，任一轮异常时四轮一起清零。 */
             if (!s->armed || !s->has_target ||
-                !chassis_revise_current(motor_configs[axis].speed_pid, s->target,
+                !chassis_wheel_current(motor_configs[axis].speed_pid, s->target,
                                         s->fb.dji.velocity_rad_s, &raw[slot])) {
                 for (unsigned j = 0; j < 4; ++j) {
                     motor_axis_t other = group->axes[j];

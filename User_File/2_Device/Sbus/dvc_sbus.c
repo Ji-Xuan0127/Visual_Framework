@@ -70,10 +70,10 @@ bool sbus_feed(sbus_t *s, uint8_t byte, uint32_t now_ms)
         return false;
     }
     if (s->frame_lost) {
-#if !APP_USE_CODEX_REVISE
+#if !APP_CHASSIS_DEFAULT
         s->valid = false;
 #endif
-        /* Codex_Revise 丢帧沿用上次有效值，绝不延长 100 ms 时限。 */
+        /* 默认底盘 丢帧沿用上次有效值，绝不延长 100 ms 时限。 */
         return false;
     }
     unpack_channels(s);

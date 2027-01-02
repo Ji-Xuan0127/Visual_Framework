@@ -21,34 +21,42 @@ static volatile uint32_t ticks_1ms;
 #endif
 
 /* 可在自己的 .c 中实现这些同名函数，系统计时和看门狗独立于用户回调。 */
+/** 用户初始化。*/
 __weak void Task_UserInit(void) {
     bsp_power_init(true, true, true);
 }
 
+/** 用户主循环。*/
 __weak void Task_UserLoop(void){
 
 }
 
+/** GPIO 扩展中断回调。*/
 __weak void Task_GPIO_EXTI_Callback(uint16_t pin) {
     (void)pin;
 }
 
+/** 10 微秒回调。*/
 __weak void Task10us_Callback(void) {
 
 }
 
+/** 125 微秒回调。*/
 __weak void Task125us_Callback(void) {
 
 }
 
+/** 1 毫秒回调。*/
 __weak void Task1ms_Callback(void) {
 
 }
 
+/** 1 秒回调。*/
 __weak void Task1s_Callback(void) {
 
 }
 
+/** 3600 秒回调。*/
 __weak void Task3600s_Callback(void) {
 
 }
@@ -70,6 +78,10 @@ void Task_Init(void)
     timestamp_init();
     /* TIM5 与读取时间戳的 CAN、DMA 中断同优先级，避免清 UIF 到进位间被抢占。 */
     HAL_NVIC_SetPriority(TIM5_IRQn, 0, 0);
+#if APP_USE_USB_VOFA
+    /* UART5/7、DMA 和 CAN 为 0，TIM7 为 5。USB 调试传输允许被它们抢占。 */
+    HAL_NVIC_SetPriority(OTG_HS_IRQn, 6, 0);
+#endif
 #if TASK_ENABLE_10US
     start_timer(&htim4);
 #endif

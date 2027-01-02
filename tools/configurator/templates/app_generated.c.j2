@@ -2,6 +2,9 @@
 #include "app_config.h"
 #include "drv_serial.h"
 #include "tsk_motor.h"
+{% if 'usb_vofa' in enabled %}
+#include "tsk_usb_vofa.h"
+{% endif %}
 {% if 'remote' in enabled %}
 #include "dvc_remote.h"
 #ifndef REMOTE_FIXED_Y
@@ -10,9 +13,9 @@
 {% endif %}
 {% if 'chassis' in enabled %}
 #include "chassis.h"
-{% endif %}
-{% if 'codex_revise' in enabled %}
-#include "chassis_revise.h"
+#if CHASSIS_CONTROL_VERSION != 2
+#error "Export a full project for multi-layout chassis support"
+#endif
 {% endif %}
 
 #if DM02_CONFIG_VERSION != APP_CONFIG_VERSION
@@ -21,6 +24,15 @@
 #if DM02_PURE_BSP_VERSION != 1
 #error "Export a full Pure C project before applying incremental updates"
 #endif
+{% if 'usb_vofa' in enabled %}
+
+/* USB JustFloat 通道按原车顺序紧凑排列。 */
+const vofa_signal_t usb_vofa_channels[APP_VOFA_COUNT] = {
+{% for name in config.usb_vofa.channels %}
+    VOFA_SIG_{{ name | upper }}, /* CH{{ loop.index0 }} */
+{% endfor %}
+};
+{% endif %}
 
 {% macro pid(m, p='') -%}
 { .kp = {{ m[p+'kp'] | cf }}, .ki = {{ m[p+'ki'] | cf }}, .kd = {{ m[p+'kd'] | cf }},
@@ -96,9 +108,12 @@ const {{ key }}_config_t {{ key }}_config = {
     .{{ field }} = {{ value | cf if spec.type == 'number' else value | lower if spec.type == 'boolean' else value }},
 {% endfor %}
 {% if key == 'chassis' %}
+    .individual_arms = {{ 'true' if config.chassis.get('layout') in ('mecanum4', 'custom') else 'false' }},
     .wheels = {
 {% for wheel in config.chassis.wheels %}
-        { .axis = AXIS_{{ wheel.axis | upper }}, .direction = {{ wheel.direction }} },
+{% set row = rows[loop.index0] %}
+        { .axis = AXIS_{{ wheel.axis | upper }}, .direction = {{ wheel.direction }},
+          .kx = {{ row[0] | cf }}, .ky = {{ row[1] | cf }}, .arm_mm = {{ row[2] | cf }}, .radius_mm = {{ wheel.get('radius_mm', 0) | cf }} },
 {% endfor %}
     },
 {% endif %}

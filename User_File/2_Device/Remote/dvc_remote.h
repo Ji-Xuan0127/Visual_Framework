@@ -26,7 +26,7 @@ typedef struct {
 
 extern const remote_config_t remote_config;
 
-/* 复用现有的逐字节 SBUS 解码和断帧保护。无效或超时清零输出。 */
+/* 无效或超时返回 false，运动和使能信号清零。swa 保留最后有效刻度，仅供诊断。 */
 bool remote_read(const remote_config_t *cfg, const sbus_t *sbus, uint32_t now_ms,
                  remote_control_t *out);
 

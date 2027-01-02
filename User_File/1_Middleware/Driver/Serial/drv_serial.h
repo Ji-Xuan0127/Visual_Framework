@@ -20,7 +20,7 @@ typedef enum {
 
 /* 在 CubeMX 初始化 DMA、串口、USB 后调用一次。主循环调用 poll 恢复异常接收。 */
 bool serial_init(void);
-void serial_poll(void);
+bool serial_poll(void); /* 恢复后返回全部受管 UART 的接收状态，与 USB 连接无关 */
 
 /* 仅供主循环调用。按字节流读取，不保证一次读出一帧，返回实际字节数。
  * 每路可缓存 1024 字节，溢出时丢弃新数据。可用 dropped 观察累计丢弃的字节数。 */

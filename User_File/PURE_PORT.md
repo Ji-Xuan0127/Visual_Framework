@@ -1,6 +1,6 @@
 # DM-MC02 Pure C 使用指南
 
-移植基线为 [yssickjgd/damiao_mc02_bsp 的 dm02_test_pure，30ff296](https://github.com/yssickjgd/damiao_mc02_bsp/tree/30ff2965d55afbcad500027b0e1e5031ea6f93b8/dm02_test_pure)。原始 BSP、算法及设备实现来自 yssickjgd 与 USTC-RoboWalker。移植范围是 Pure 子工程。原项目中的高擎、SBUS、FS-i6X、HWT101CT 和四轮底盘继续作为扩展模块。
+移植基线为 [yssickjgd/damiao_mc02_bsp 的 dm02_test_pure，30ff296](https://github.com/yssickjgd/damiao_mc02_bsp/tree/30ff2965d55afbcad500027b0e1e5031ea6f93b8/dm02_test_pure)。原始 BSP、算法及设备实现来自 yssickjgd 与 USTC-RoboWalker。移植范围是 Pure 子工程。原项目中的高擎、SBUS、FS-i6X、HWT101CT 和底盘继续作为扩展模块。
 
 ## 选择入口
 
@@ -9,7 +9,7 @@
 | 手写 C 任务 | 新建 → Pure 纯净版 | 0 个电机实例。初始化 CubeMX 外设和五个定时器，设备协议库待调用 |
 | 按需裁剪 | 新建 → 最小工程 | 保留基础 BSP、时间戳与任务入口，可逐项加驱动 |
 | 恢复原三轴配置 | 新建 → 三轴示例 | CAN1 高擎、CAN2 达妙、CAN3 大疆，保留反馈与保护任务 |
-| 快速部署四轮 | 新建 → 四轮底盘，或在 Pure 工程中添加四轮预设 | 生成轮位和速度环。默认左杆平移，右 Y 定角，右 X、SWB 不参与控制 |
+| 快速部署底盘 | 新建 → 底盘预设，或在 Pure 工程中添加[三轮或四轮底盘](3_Module/Chassis/README.md) | 生成轮位和速度环。默认左杆平移，右 Y 定角，右 X、SWB 不参与控制 |
 
 所有预设共用同一套 C11 底座。选择 Pure 会把手写代码所需的库加入构建。没有被调用的函数可由链接器移除。若要自动管理收发、采集或电机实例，请勾选相应端口或设备。标记为“库已编译”的设备默认不会在上电时探测。
 
@@ -82,7 +82,7 @@ CMake 自动收集 `User_File` 非生成目录中的额外 `.c` 和头文件目�
 - CubeMX 引脚、主时钟、外设和定时器周期对齐 Pure。保留本工程 STM32CubeH7 V1.13.1、GCC 启动文件、Flash 链接脚本与 USB 产品标识。PA1、PA3 保持上拉，PB1 保持下拉。默认只开 I-Cache。
 - 三路 CAN 保留 Pure 中的合帧缓冲区，例如 `CAN1_0x1fe_Tx_Data`。调度器不会自动发送示例帧。手动调用 `TIM_1ms_CAN_PeriodElapsedCallback()` 会在手写模式的 CAN1 发送一次 0x1FE，须先确认接收设备、使能状态与目标时效。配置器管理 CAN1 时此示例不发送，受管总线禁止自动重发过期目标。
 - UART 字节流模式使用循环 DMA 和直传，手动 Pure 模式使用普通 DMA 双缓冲。
-- BMI088 启用后读取 `Task_Status()->imu` 和 `attitude`，先检查 `imu_valid`、`attitude_valid`。沿用 Pure 的噪声矩阵和加速度卡方门限。默认使用单位校准矩阵、零偏移，可向 `bmi088_fusion_init` 传入本板实测参数。六轴 IMU 的航向会漂移，四轮底盘定角仍用 UART7 上的 HWT101CT。
+- BMI088 启用后读取 `Task_Status()->imu` 和 `attitude`，先检查 `imu_valid`、`attitude_valid`。沿用 Pure 的噪声矩阵和加速度卡方门限。默认使用单位校准矩阵、零偏移，可向 `bmi088_fusion_init` 传入本板实测参数。六轴 IMU 的航向会漂移，底盘定角仍用 UART7 上的 HWT101CT。
 - BMI088 采集期间由它独占 SPI2 和完成回调。若需自行驱动此端口，请关闭配置器中的自动采集。手写采集可先调用 `bmi088_stream_stop()` 释放回调。电压采样 100 ms 没有更新时，`board_battery_read` 返回 false。
 - PB1 直接控制 24 V 加热负载。默认关闭。只有确认温度、电压和硬件正常后才可显式调用 `bmi088_heater_enable(true)`。已启用 BMI088 的前台每 128 ms 更新，达到 50 ℃ 停止加热，过温、无效输入或 250 ms 未刷新时撤销使能。
 - W25Q64JV 初始化会把普通单线读取调至 30 MHz，检查 JEDEC ID，保留芯片的非易失 QE 配置。异步操作需要在前台持续调用 `w25q64_poll`，同一时刻只允许一项操作。映射期间禁止写入，退出前停止访问映射窗口。擦除不可恢复，先备份数据。

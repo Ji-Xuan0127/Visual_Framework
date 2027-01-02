@@ -25,7 +25,8 @@ extern Struct_UART_Manage_Object UART5_Manage_Object, UART7_Manage_Object, UART1
 UART_HandleTypeDef *UART_Port(serial_port_t port);
 bool UART_Init(UART_HandleTypeDef *uart, UART_Callback callback);
 bool UART_Reinit(UART_HandleTypeDef *uart);
-void UART_Poll(void);
+/* 恢复异常接收，返回配置器选中的 UART 是否都在接收。 */
+bool UART_Poll(void);
 HAL_StatusTypeDef UART_Transmit_Data(UART_HandleTypeDef *uart, const uint8_t *data, uint16_t length);
 
 #endif

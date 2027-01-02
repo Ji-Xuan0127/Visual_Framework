@@ -5,6 +5,11 @@ import math
 import re
 from pathlib import Path
 
+if __package__:
+    from .geometry import wheel_rows
+else:
+    from geometry import wheel_rows
+
 HERE = Path(__file__).resolve().parent
 MANIFEST = json.loads((HERE / "manifest.json").read_text(encoding="utf-8"))
 MODULES = MANIFEST["modules"]
@@ -166,9 +171,26 @@ def _deployment(key, raw, motors):
     # 旧版右 X 和 SWB 的校准项可导入，校验后不再写入新配置。
     legacy = MANIFEST["deployment"]["legacy_remote"] if key == "remote" else {}
     fields = spec | legacy
-    if not isinstance(raw, dict) or set(raw) - set(fields) - ({"wheels"} if key == "chassis" else set()):
+    if not isinstance(raw, dict):
         raise ValueError("请检查配置字段")
     values = {}
+    extra = set()
+    if key == "chassis":
+        layout = raw.get("layout", "omni4")
+        layouts = MANIFEST["deployment"]["layouts"]
+        if not isinstance(layout, str) or layout not in layouts:
+            raise ValueError("未知底盘布局")
+        extra = {"wheels", "profile", "layout"}
+        if "layout" in raw:
+            values["layout"] = layout
+            fields = fields | layouts[layout]["fields"]
+    if set(raw) - set(fields) - extra:
+        raise ValueError("请检查配置字段")
+    # 缺省时保留已有自定义工程的控制逻辑，不按数值猜测电机模式。
+    if key == "chassis" and "profile" in raw:
+        if raw["profile"] not in ("default", "custom"):
+            raise ValueError("底盘模式须为 default 或 custom")
+        values["profile"] = raw["profile"]
     for name, field in fields.items():
         if name in legacy and name not in raw:
             continue
@@ -185,7 +207,7 @@ def _deployment(key, raw, motors):
                 raise ValueError(field["label"] + " 须为布尔值")
         else:
             value = _number(value, field, name)
-        if name in spec:
+        if name not in legacy:
             values[name] = value
 
     if key == "remote":
@@ -197,13 +219,18 @@ def _deployment(key, raw, motors):
         return values
 
     wheels = raw.get("wheels")
-    if not isinstance(wheels, list) or len(wheels) != 4:
-        raise ValueError("需要按原轮序绑定四台速度模式电机")
+    count = layouts[layout].get("count")
+    if not isinstance(wheels, list) or len(wheels) not in (3, 4) or (count and len(wheels) != count):
+        raise ValueError(f"当前布局需要绑定 {count or '3 或 4'} 台速度模式电机")
+    if values.get("profile") == "default" and (
+            layout != "omni4" or values.get("mount_angle_rad", math.pi/4) != math.pi/4):
+        raise ValueError("原车控制仅支持 π/4 四轮全向，其他布局请使用 profile=custom")
+    geometry = MANIFEST["deployment"]["wheel_geometry"] if layout == "custom" else {}
     by_name = {m["name"]: m for m in motors}
     values["wheels"] = []
     seen = set()
     for i, wheel in enumerate(wheels, 1):
-        if not isinstance(wheel, dict) or set(wheel) - {"axis", "direction"}:
+        if not isinstance(wheel, dict) or set(wheel) - {"axis", "direction"} - set(geometry):
             raise ValueError(f"轮 {i} 配置无效")
         axis, direction = wheel.get("axis"), wheel.get("direction", 1)
         if not isinstance(axis, str) or axis not in by_name:
@@ -215,23 +242,57 @@ def _deployment(key, raw, motors):
         if type(direction) is not int or direction not in (-1, 1):
             raise ValueError(f"轮 {i} 方向须为 +1 或 -1")
         seen.add(axis)
-        values["wheels"].append(dict(axis=axis, direction=direction))
+        binding = dict(axis=axis, direction=direction)
+        for name, field in geometry.items():
+            if name == "radius_mm" and name not in wheel:
+                continue
+            try:
+                binding[name] = _number(wheel.get(name, field.get("default")), field, name)
+            except ValueError as exc:
+                raise ValueError(f"轮 {i} {exc}") from exc
+        values["wheels"].append(binding)
+    wheel_rows(values)
     return values
 
 
-def _check_revise(setup, motors):
-    """原车模式固定硬件和参数，避免四轮误用单轴默认限幅。"""
-    spec = MANIFEST["deployment"]
-    for key in ("chassis", "remote"):
-        if key not in setup or any(setup[key][k] != f["default"] for k, f in spec[key].items()):
-            raise ValueError("默认底盘需要原车底盘和遥控参数，调整参数请切换自定义底盘")
+def _supports_original_control(setup, motors):
+    """仅判断固件专用控制能否执行本次配置，不限制几何、方向、限速和 PI 调参。"""
+    # dvc_remote.c 的原车分支固定使用 4.3139 刻度/度。
+    if setup["remote"]["angle_scale"] != MANIFEST["deployment"]["remote"]["angle_scale"]["default"]:
+        return False
+    # tsk_motor.c 对 CAN1 0x200 整帧计算，chassis_wheel_current 只支持正 Ki 的 PI。
     by_name = {m["name"]: m for m in motors}
-    for i, wheel in enumerate(setup["chassis"]["wheels"], 1):
+    for wheel in setup["chassis"]["wheels"]:
         motor = by_name[wheel["axis"]]
-        expected = dict(spec["wheel_motor"], bus="CAN_BUS_1", id=i,
-                        gear_ratio=DRIVERS["dji"]["ratios"]["DJI_M3508"])
-        if wheel["direction"] != 1 or any(motor.get(k) != v for k, v in expected.items()):
-            raise ValueError(f"默认底盘的轮 {i} 需要 CAN1 #{i} 和原车 M3508 参数，调整参数请切换自定义底盘")
+        if (motor["driver"] != "dji" or motor["model"] != "DJI_M3508" or motor["mode"] != "speed"
+                or motor["bus"] != "CAN_BUS_1" or motor["id"] > 4
+                or motor["gear_ratio"] != DRIVERS["dji"]["ratios"]["DJI_M3508"]
+                or motor["ki"] <= 0 or motor["kd"] != 0):
+            return False
+    return True
+
+
+def _usb_vofa(raw, setup):
+    """按原车信号表固定顺序，勾选顺序不影响 VOFA 的通道号。"""
+    spec = MANIFEST["usb_vofa"]
+    if not isinstance(raw, dict) or set(raw) - {"channels", "period_ms"}:
+        raise ValueError("请检查 USB VOFA 配置字段")
+    period = raw.get("period_ms", spec["default_period_ms"])
+    if type(period) is not int or period not in spec["periods_ms"]:
+        raise ValueError("请选择有效的 VOFA 发送周期")
+    selected = raw.get("channels")
+    if not isinstance(selected, list) or not selected or not all(isinstance(k, str) for k in selected):
+        raise ValueError("请至少选择一个 VOFA 信号")
+    allowed = []
+    for group in spec["groups"]:
+        src = group["source"]
+        if src in setup or (src == "heading" and setup.get("chassis", {}).get("heading")):
+            allowed.extend(k for k in group["signals"]
+                           if k != "wheel_4" or len(setup["chassis"]["wheels"]) == 4)
+    channels = [k for k in allowed if k in selected]
+    if len(channels) != len(selected):
+        raise ValueError("VOFA 信号重复、未知或缺少对应的遥控器、底盘或航向反馈")
+    return {"period_ms": period, "channels": channels}
 
 
 def validate(config):
@@ -244,7 +305,7 @@ def validate(config):
     legacy = version == 1
     if type(version) is not int or version not in (1, MANIFEST["schema_version"]):
         errors.append("工程配置版本不匹配")
-    if set(config) - {"schema_version", "project_name", "modules", "motors", "remote", "chassis"}:
+    if set(config) - {"schema_version", "project_name", "modules", "motors", "remote", "chassis", "usb_vofa"}:
         errors.append("配置含不支持的字段，请检查版本")
     name = config.get("project_name")
     if (not isinstance(name, str) or not re.fullmatch(MANIFEST["project"]["pattern"], name)
@@ -305,11 +366,17 @@ def validate(config):
         elif key in config:
             errors.append(f'请启用 {MODULES[key]["label"]} 或移除对应配置')
 
-    if "codex_revise" in enabled and not errors:
+    if not errors and deployment.get("chassis", {}).get("profile") == "default":
+        if not _supports_original_control(deployment, motors):
+            deployment["chassis"]["profile"] = "custom"
+
+    if "usb_vofa" in enabled:
         try:
-            _check_revise(deployment, motors)
+            deployment["usb_vofa"] = _usb_vofa(config.get("usb_vofa", {}), deployment)
         except ValueError as exc:
             errors.append(str(exc))
+    elif "usb_vofa" in config:
+        errors.append("请启用 USB VOFA 或移除对应配置")
 
     pending = list(enabled)
     while pending:
