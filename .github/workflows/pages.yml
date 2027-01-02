@@ -19,13 +19,25 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: 选择配套的 RoboForge 网页和固件底座
+        env:
+          ROBOFORGE_RELEASE: 8bb86d0f7c64832ba366bd2d0533388c00b4bb83
+        run: |
+          # main 合入此版本前只发布指定提交，合入后自动跟随 main。
+          if ! git merge-base --is-ancestor "$ROBOFORGE_RELEASE" HEAD; then
+            git switch --detach "$ROBOFORGE_RELEASE"
+          fi
+          git log -1 --format='Pages source %H %s'
       - name: 检查网页与本地生成结果，打包固件和静态页面
         run: |
           python3 -m venv build/venv
           build/venv/bin/python -m pip install Jinja2==3.1.6
           npm install --ignore-scripts --no-audit --no-fund --prefix build/pages-check fflate@0.8.2
+          node --disallow-code-generation-from-strings --test tools/configurator/tests/test_step_import.js
           build/venv/bin/python tools/configurator/tests/check_pages.py
           build/venv/bin/python tools/configurator/pages/build.py
+          grep -Fq '<strong>RoboForge</strong>' build/pages/index.html
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: build/pages

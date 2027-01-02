@@ -33,7 +33,9 @@ python tools/configurator/generator.py generate tools/configurator/examples/RC_C
 
 ## 在线配置
 
-**[打开 DM-MC02 网页配置器](https://ji-xuan0127.github.io/Visual_Framework/)**，无需安装 Python。配置和导入的文件只在浏览器内处理。使用 Pure 底座时请确认页面有“Pure 纯净版”入口。若线上版本尚未更新，可使用同版的离线 HTML 或本地网页。
+**[打开 RoboForge 网页配置器](https://ji-xuan0127.github.io/Visual_Framework/)**，无需安装 Python。配置和导入的文件只在浏览器内处理。
+
+网页版与下载的固件底座来自同一版本。在 `main` 合入 [RoboForge 8bb86d0](https://github.com/Ji-Xuan0127/Visual_Framework/commit/8bb86d0f7c64832ba366bd2d0533388c00b4bb83) 前，线上使用该版本。若已有工程使用旧版底座，请先下载完整工程到新目录，再迁移自己的任务代码。
 
 - 新建时选择外设和电机，填写工程名，下载完整工程 ZIP。解压后用 CLion 打开含 `CMakeLists.txt` 的目录，或按文末命令编译。
 - 调整已有工程时，导入根目录的 `project_config.json`，下载增量包并解压到原工程根目录。增量包只含四个托管文件，不含 `4_Task`。完整工程 ZIP 带有初始任务骨架，请解压到新目录。
